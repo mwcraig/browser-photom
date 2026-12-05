@@ -185,7 +185,8 @@ def _as_number(value):
 FORM_METADATA_KEYS = frozenset({"observer", "site_elev", "site_lat", "site_lon"})
 
 
-def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None):
+def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None,
+                      require=()):
     """Turn the four form fields into bandaid's ``USER_META``.
 
     Returns ``(meta, errors)``; ``errors`` collects *every* problem, because a
@@ -196,6 +197,10 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     override, so blank lat/lon are omitted here rather than defaulted -- the
     header wins. Real Seestar frames carry no ``SITEELEV`` and no observer
     code, so those two have nothing to fall back to and are required.
+
+    ``require`` names ``site_lat``/``site_lon`` when the chosen telescope's
+    headers do not record them (the Dwarf 3): then a blank one is an error,
+    since there is no header card to fall back to.
     """
     meta = {}
     errors = []
@@ -220,9 +225,13 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     ):
         kind, value = _as_number(raw)
         if kind == "blank":
-            continue  # fall back to the header card
+            if key in require:
+                errors.append(f"{label} is required; this telescope's frame headers "
+                              "do not carry it.")
+            continue  # otherwise fall back to the header card
         if kind == "bad":
-            errors.append(f"{label} must be a number (decimal degrees) or blank.")
+            needed = "" if key in require else " or blank"
+            errors.append(f"{label} must be a number (decimal degrees){needed}.")
         elif abs(value) > limit:
             errors.append(f"{label} must be between -{limit:g} and {limit:g} degrees.")
         else:

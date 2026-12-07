@@ -10,11 +10,11 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
-    "@cfworker/json-schema": "4.1.1"
+    "@cfworker/json-schema": "4.1.7"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "0.22.0",
-    "vitest": "4.1.11",
-    "wrangler": "4.151.1"
+    "@cloudflare/vitest-pool-workers": "0.23.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.169.1"
   }
 }

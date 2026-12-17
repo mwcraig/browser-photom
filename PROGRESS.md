@@ -2591,15 +2591,23 @@ What changed here:
   has `photometry_software` now, which bandaid fills with
   `["bandaid <version>"]` and a caller cannot add to, so the two SHAs stay
   in the output file names.
-- Not changed: the form still accepts any non-empty observer code. The
-  schema wants 2 to 7 capital letters and a site elevation between -500
-  and 9000 m, and bandaid no longer checks the code at the start of a run,
-  so a code that breaks the rule now skips every frame at write time, each
-  with a message that names the field. At 3ff5ac9 such a code was written
-  into the files.
+- The form now applies two of the schema's rules before the drop zone is
+  enabled: the observer code must be 2 to 7 letters and the site elevation
+  between -500 and 9000 m (`validate_metadata`). bandaid no longer checks
+  the code at the start of a run, so without this a mistyped code would
+  photometer every frame and then skip every one at write time; at 3ff5ac9
+  such a code was written into the files. The rules are copied
+  (`OBSERVER_CODE_PATTERN`, `SITE_ELEV_MIN_M`, `SITE_ELEV_MAX_M`), and a
+  test compares them with the schema in the fetched clone. The tester
+  report's own note about an observer code it cannot take (1 to 10 letters
+  or digits) now shows only for a code the form accepted, which the form's
+  stricter rule makes unreachable; it stays as a guard. This was added
+  after the LS Psc runs below, whose form values pass both rules; the
+  browser build was not made again for it.
 
-Tests: `pixi run test` 628 passed (1 new, for the write-time skip row),
-`pixi run test-js` 110 passed, worker tests 81 passed.
+Tests: `pixi run test` 650 passed (23 new: 1 for the write-time skip row,
+22 for the form rules), `pixi run test-js` 110 passed, worker tests 81
+passed.
 
 LS Psc, 155 frames, at 702c844:
 

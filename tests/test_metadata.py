@@ -7,8 +7,12 @@ those two are required here and lat/lon are optional overrides that fall back
 to the header when left blank.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
+import photom_dashboard
 from photom_dashboard import FORM_METADATA_KEYS, validate_metadata
 
 
@@ -29,6 +33,57 @@ def test_observer_required(blank):
     meta, errors = validate_metadata(observer=blank, site_elev=1675)
     assert "observer" not in meta
     assert any("observer" in e.lower() for e in errors)
+
+
+@pytest.mark.parametrize("code", ["AB", "abcdefg", " lgeb "])
+def test_observer_codes_of_two_to_seven_letters_are_accepted(code):
+    meta, errors = validate_metadata(observer=code, site_elev=1675)
+    assert errors == []
+    assert meta["observer"] == code.strip().upper()
+
+
+@pytest.mark.parametrize("code", ["A", "ABCDEFGH", "AB1", "AB-C", "AB C", "ÉTÉ", "123"])
+def test_an_observer_code_the_starlist_schema_refuses_is_refused_here(code):
+    # bandaid leaves this rule to the schema, which applies it when a frame's
+    # file is written: unchecked here, every frame would be photometered and
+    # then skipped.
+    meta, errors = validate_metadata(observer=code, site_elev=1675)
+    assert "observer" not in meta
+    assert errors == [
+        "Observer code must be 2 to 7 letters, as AAVSO issued it "
+        "(no digits, spaces or punctuation)."
+    ]
+
+
+@pytest.mark.parametrize("elev", [-500, "-500", 0, 9000, "9000.0"])
+def test_elevations_inside_the_starlist_schemas_range_are_accepted(elev):
+    meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
+    assert errors == []
+    assert meta["site_elev"] == float(elev)
+
+
+@pytest.mark.parametrize("elev", [-500.5, "-501", 9000.1, "16750", 1e6])
+def test_an_elevation_outside_the_starlist_schemas_range_is_refused(elev):
+    meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
+    assert "site_elev" not in meta
+    assert errors == ["Site elevation must be between -500 and 9000 metres."]
+
+
+def test_the_copied_rules_match_the_fetched_starlist_schema():
+    # The form's rules are copies of the schema's. This reads the schema the
+    # `fetch-starlist-schema` task checked out; a checkout without the clone
+    # (or with an older layout) has nothing to compare with.
+    definition = (
+        Path(__file__).parent.parent / "aavso-public-utils-src" / "schemas"
+        / "starlist" / "src" / "aavso_starlist_schema" / "data"
+        / "schema_definition.json"
+    )
+    if not definition.exists():
+        pytest.skip("no fetched starlist schema to compare with")
+    fields = json.loads(definition.read_text())["$defs"]["StarList"]["properties"]
+    assert fields["observer"]["pattern"] == photom_dashboard.OBSERVER_CODE_PATTERN
+    assert fields["site_elev"]["minimum"] == photom_dashboard.SITE_ELEV_MIN_M
+    assert fields["site_elev"]["maximum"] == photom_dashboard.SITE_ELEV_MAX_M
 
 
 @pytest.mark.parametrize("blank", [None, "", "   "])

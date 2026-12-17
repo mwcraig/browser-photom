@@ -128,14 +128,29 @@ def test_an_unticked_box_sends_nothing(view):
     assert reports(view) == []
 
 
-def test_an_obscode_the_schema_refuses_is_explained_and_nothing_is_sent(view):
+def test_an_observer_code_the_form_refuses_is_explained_once_and_nothing_is_sent(view):
     fill(view, observer="AB-1")
     view.report_opt_in.value = True
-    assert "1–10 letters or digits" in view.report_notes.value
-    assert "Nothing will be sent" in view.report_notes.value
+    # The form's own error says what is wrong; the report note would only
+    # repeat it, and with the drop zone off no run can start.
+    assert "2 to 7 letters" in view.errors.value
+    assert view.report_notes.value == ""
+    assert view.drop_zone.armed is False
     manifest(view, "a.fit")
     upload(view, "a.fit")
     assert reports(view) == []
+
+
+def test_an_obscode_the_report_schema_refuses_is_explained(view):
+    # The form's rule (2 to 7 letters) is stricter than the report's (1-10
+    # letters or digits), so the form cannot produce this; the note stays as
+    # a guard should the two rules ever part.
+    fill(view)
+    view.report_opt_in.value = True
+    view._meta["observer"] = "AB-1"
+    view._refresh_report_form()
+    assert "1–10 letters or digits" in view.report_notes.value
+    assert "Nothing will be sent" in view.report_notes.value
 
 
 def test_a_comment_with_a_link_shows_why_and_is_sent_blank(view):

@@ -212,9 +212,12 @@ repository is archived). What that changes for the dashboard:
   write time with a `StarListValidationError` that names the field. It
   refuses NaN, infinity and unknown keys; the observer code must be 2 to 7
   capital letters and the site elevation between -500 and 9000 m. bandaid
-  no longer checks the observer code itself, and the form checks only that
-  one was given, so a code that breaks the rule skips every frame of the
-  run, each with that message.
+  no longer checks the observer code itself, so unchecked a code that breaks
+  the rule would skip every frame of the run after photometering it. The
+  form therefore applies both rules before the drop zone is enabled
+  (`validate_metadata`, with `OBSERVER_CODE_PATTERN`, `SITE_ELEV_MIN_M` and
+  `SITE_ELEV_MAX_M` copied from the schema; a test compares them with the
+  fetched schema).
 - A filter whose gain is not finite loses its own list, and the frame keeps
   the others; the frame is skipped only when no list is left.
 - `prepare_batch` stops on a metadata key that is neither a schema field
@@ -1054,7 +1057,7 @@ module docstring; `FrameProcessor`).
 | `tests/test_chunk_assembly.py` | `ChunkAssembler` (ordering, out-of-order/duplicate/mismatched-`nchunks` rejection, basename sanitization against `../` paths, binary exactness, multiple files in flight) and `FrameProcessor` (MEMFS copy removed on success, on a returned skip string, and on a raised exception) |
 | `tests/test_dashboard_flow.py` | `PhotometryDashboard`'s full message protocol end to end, via a `FakeWidget` stand-in for anywidget: manifest → chunk/ack sequencing → file_done → run_done, cancel mid-upload, zip_request/zip/zip_error, malformed and buffer-less chunk messages, a second manifest restarting a finished run, and `hidden_episode` (recorded mid-run, after `run_done` and after a cancel; the 2 s threshold; reset by a new manifest but not a refused one; dismiss; the banner's "keep this tab visible" instruction only mid-run; malformed payloads ignored with no `error`; the `_HANDLERS` row's failure reply pinned to `hidden_episode_error`; a nonpositive `slowdown_factor` refused), and the reporting hooks (a raising hook costs nothing; a cancel with a reason hands `on_end` its reason and message, the first cancel's only; two-argument `on_end` hooks still called for `done` and bare cancels) |
 | `tests/test_bandaid_processor.py` | `make_bandaid_processor` against stub `bandaid`, `env_setup` and `ballet_sgemm` modules in `sys.modules`: bandaid warnings forwarded to the log as one `bandaid: ` line (bandaid's longest real per-server line whole, a multi-line message cut to its first line, an over-long one cut to 200 characters), `exc_info` records and INFO left out, non-catalog templates once per run until `reset()` or a rebuild, catalog warnings every time, one handler however often the processor is built, a raising `log` swallowed; the `Preparing the batch from <name>...` line before every `prepare_batch` call and only then, a non-Gaia `BatchPrepError` retried on the next frame, a fast Gaia failure (0.3 s, and exactly at the 10 s threshold) likewise, a slow one keeping its `batch prep failed: ` reason and starting a 60 s cooldown whose frames are skipped with the short reason without calling `prepare_batch` or emitting QA, the retry after it, doubling to the 600 s cap, a non-Gaia failure leaving the step alone, the caller's `retry_hint` in the cooldown line, a new drop after success and `reset()` starting over |
-| `tests/test_metadata.py` | `validate_metadata`'s required/optional field rules, numeric parsing, and lat/lon range checks |
+| `tests/test_metadata.py` | `validate_metadata`'s required/optional field rules, numeric parsing, the lat/lon range checks, and the observer-code and elevation rules copied from the starlist schema |
 | `tests/test_run_state.py` | `RunState` counters — uploaded/processed/skipped/remaining bookkeeping, `finished`, and that `remaining` never goes negative |
 | `tests/test_zip.py` | `build_results_zip` — flattening to basenames, `.star`-only filtering, sorted and byte-deterministic output, and its error cases (empty/missing directory) |
 | `tests/test_provenance.py` | the software stamp (§7): `provenance_tag`/`starlist_name`/`zip_name`, the `unknown` fallback without `build_info`, the dashboard picking up a generated `build_info`, and `scripts/write_build_info.py` against throwaway git repos (both SHAs recorded, `-dirty` on tracked changes only, failure outside a checkout) |

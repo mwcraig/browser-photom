@@ -24,6 +24,7 @@ import io
 import logging
 import math
 import os
+import re
 import statistics
 import time
 import zipfile
@@ -174,7 +175,7 @@ def _as_number(value):
     except ValueError:
         return "bad", None
     # `float()` accepts "nan"/"inf"/"-inf", and neither survives downstream:
-    # site_elev has no range check to catch them, and the lat/lon bound check
+    # the lat/lon bound check
     # is `abs(value) > limit`, which is False for NaN -- so a typed "nan" would
     # sail through validation and into USER_META, and from there into every
     # frame's airmass transform.
@@ -185,6 +186,16 @@ def _as_number(value):
 # returns when every field is filled. `make_bandaid_processor` reads it to
 # say whether the form can fix a prep frame's missing output keys.
 FORM_METADATA_KEYS = frozenset({"observer", "site_elev", "site_lat", "site_lon"})
+
+# Copied from AAVSO starlist schema 1.0.0 (`StarList.observer`'s pattern and
+# `StarList.site_elev`'s minimum and maximum). bandaid leaves both rules to
+# the schema, which applies them when a frame's file is written: without the
+# same check here a mistyped code or elevation would photometer every frame
+# and then skip every one. `tests/test_metadata.py` compares these with the
+# schema in the fetched clone, so a new schema tag that moves them fails there.
+OBSERVER_CODE_PATTERN = r"^[A-Z]{2,7}$"
+SITE_ELEV_MIN_M = -500
+SITE_ELEV_MAX_M = 9000
 
 
 def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None):
@@ -198,19 +209,33 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     override, so blank lat/lon are omitted here rather than defaulted -- the
     header wins. Real Seestar frames carry no ``SITEELEV`` and no observer
     code, so those two have nothing to fall back to and are required.
+
+    The observer code and the elevation must also satisfy the starlist
+    schema (`OBSERVER_CODE_PATTERN`, `SITE_ELEV_MIN_M`, `SITE_ELEV_MAX_M`);
+    a value that does not is reported and left out of the result.
     """
     meta = {}
     errors = []
 
-    text = "" if observer is None else str(observer).strip()
-    if text:
-        meta["observer"] = text.upper()
-    else:
+    text = "" if observer is None else str(observer).strip().upper()
+    if not text:
         errors.append("Observer code is required (your AAVSO obscode).")
+    elif re.fullmatch(OBSERVER_CODE_PATTERN, text):
+        meta["observer"] = text
+    else:
+        errors.append(
+            "Observer code must be 2 to 7 letters, as AAVSO issued it "
+            "(no digits, spaces or punctuation)."
+        )
 
     kind, elev = _as_number(site_elev)
-    if kind == "ok":
+    if kind == "ok" and SITE_ELEV_MIN_M <= elev <= SITE_ELEV_MAX_M:
         meta["site_elev"] = elev
+    elif kind == "ok":
+        errors.append(
+            f"Site elevation must be between {SITE_ELEV_MIN_M} and "
+            f"{SITE_ELEV_MAX_M} metres."
+        )
     elif kind == "blank":
         errors.append("Site elevation (m) is required; frame headers do not carry it.")
     else:

@@ -2673,3 +2673,63 @@ Seen on the way, not part of this change: vizier.cds.unistra.fr answered
 404 to the Gaia query from both the native run and the browser on
 2026-12-17, so the first server in bandaid's list cost nothing but the
 second cost a minute.
+
+# Developer notebooks removed; the dashboard is the only front end (2026-12-17)
+
+Removed every notebook except `content/photometry_dashboard.ipynb`, with
+the code and docs that existed only for them. The last commit that has
+them is 36972bc.
+
+Removed:
+
+- Notebooks `demo`, `local_images`, `spike_comm`, `watch_photometry`,
+  `watch_uploads`; `content/helper.py`; `content/incoming/`;
+  `scripts/local_helper.py`; a stray tracked
+  `scripts/__pycache__/cors_proxy.cpython-310.pyc`; `docs/notebooks.md`.
+- pixi tasks `build`, `serve`, `helper`, `fetch-astrowidgets` (also taken
+  out of `build-dash`'s `depends-on`).
+- From `environment.yml`: the `./astrowidgets-src` clone and the packages
+  only astrowidgets needed (`ipyevents`, `bqplot`, `bqplot-gl`,
+  `bqplot-image-gl`, `astro-image-display-api`).
+- The `on_prep` hook of `make_bandaid_processor` (only the watch notebook
+  passed it).
+- The "Developer notebooks" link on `pages/index.html`.
+
+Kept on purpose:
+
+- `matplotlib` and `pillow` in `environment.yml` (nothing showed they were
+  notebook-only; twirl 0.5.2, unpacked from the build, imports neither).
+- `cnn=` and `log=print` on `make_bandaid_processor` (the tests use them).
+- pixi `[dependencies]` (`jupyterlite-core`, `jupyter_server`, `pip`) and
+  the `[feature.dash]` split, so neither environment's solve changes; only
+  the comment changed. `pixi.lock` is unchanged.
+- `.gitignore` entries `dist/` and `astrowidgets-src/`, for old checkouts.
+- `PLAN.md`, `docs/filesystem-access-notes.md`,
+  `docs/speedup-plan-2026-08.md` as history, each with a short note that
+  the files they name were removed. The speedup plan is still the source
+  of the dashboard's 7x hidden-tab figure.
+- `docs/dashboard.md` §8 (the comm-throughput measurement behind
+  `CHUNK_BYTES`), reworded as the record of a removed notebook; the
+  section numbers are unchanged. §9's "comm throughput (still open)" now
+  agrees with §8 that the 2026-08-22 rerun settled it.
+
+Comments and docs that described the notebooks, the lab site or the helper
+as current were rewritten; where a design reason was given by contrast
+with the old drive-polling notebook, the reason stays.
+
+Tests: `pixi run test` 627 passed, `pixi run test-js` 110 passed, worker
+tests 81 passed: the same counts as before the change.
+
+Browser build (bandaid 3ff5ac9, feedback URL unset, built on the scratch
+drive): `voici/render/` holds only `photometry_dashboard.html`, `files/`
+only the dashboard's modules, 179 MB against 365 MB for the 2026-12-01
+build. The kernel lost 9 packages: astrowidgets, astro_image_display_api,
+bqplot, bqplot-gl, bqplot_image_gl, bqscales, ipyevents, traittypes and
+pandas (pandas came in only for bqplot; nothing in `content/`, bandaid,
+eloy or twirl imports it). Five LS Psc frames in headless Chrome: the
+form came up in 6 s with no Python error, 5/5 photometered, 0 skipped,
+median 0.8 s/frame. Against the native 3ff5ac9 reference the rows match
+one for one in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max
+|dx|, |dy| 1.2e-4 px, tot_count max 2.1e-3 relative (a 5-frame run has
+no static replacement map, so small differences against the 155-frame
+reference are expected).

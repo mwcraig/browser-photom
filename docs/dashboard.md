@@ -8,12 +8,9 @@ problem — mounting a real disk folder instead of uploading).
 
 ## 1. What this is, and why
 
-Before the dashboard, the pipeline ran from a developer notebook in a
-JupyterLite lab site: run every cell in order, drag a folder onto the file
-browser, and a `while True` loop polled for new files once a second. That
-notebook and the lab site have since been removed from the repository (see the
-git history); the modules it shared with the dashboard (`ballet_sgemm.py`,
-`env_setup.py`, `make_bandaid_processor`) remain.
+Before the dashboard, the pipeline ran from a JupyterLite notebook whose
+`while True` loop polled the file browser's upload folder once a second (removed; last
+in 36972bc).
 
 The dashboard (`content/photometry_dashboard.ipynb`, rendered through Voici) is a
 non-Jupyter front end for the pipeline: instructions, a metadata form,
@@ -267,8 +264,7 @@ caller's part:
   report with a header and no rows.
 - Each bandaid call counts toward the 20 frames, so a frame must never be
   passed to the processor twice between resets. The dashboard cannot (the
-  assembler refuses a second upload of a name). A caller that retries a
-  frame should leave the option off, which runs the exact test only.
+  assembler refuses a second upload of a name).
 
 Measured in headless Chrome on the built page (PROGRESS has the method):
 about 75 ms (13 %) more per frame for frames 2 to 19, about 0.27 s more on
@@ -386,11 +382,10 @@ skipped frame above)`, carrying the newest frame's time to the retry, so the
 cause, the cooldown line and the `bandaid:` lines stay on screen; each
 frame's own reason is unchanged in the skip list and the reports. The first
 frame after the cooldown retries. The log panel gets `Gaia failed after 68
-s; not retrying batch prep for 60 s (drop the folder again to retry now).`
+s; not retrying batch prep for 60 s (drop the folder or files again to retry now).`
 when a cooldown starts and `Retrying batch prep (60 s Gaia cooldown over).`
-when it is lifted. The parenthetical is the caller's `retry_hint=`: the
-dashboard's says to drop the folder again, because a new drop calls
-`reset()`, which clears the cooldown. In a folder drop a skipped frame costs
+when it is lifted. The parenthetical says to drop the folder again, because
+a new drop calls `reset()`, which clears the cooldown. In a folder drop a skipped frame costs
 only its upload (tens of ms), so the cooldown outlasts the rest of the drop:
 a drop makes at most one slow attempt, the rest of its frames are skipped,
 and the doubling only matters for frames that keep arriving after the
@@ -459,8 +454,7 @@ absent in the wasm kernel (a comment in `dropzone.py` says so).
 The kernel only receives comm messages while it is idle — xeus-python delivers
 `msg:custom` between cells/handlers, not during one — so a polling `while True: …
 time.sleep()` loop like the old developer notebook's cannot survive in this design
-(`photom_dashboard.py`'s module docstring; the §8 measurement notebook ran into the
-same constraint independently). The setup cell displays widgets and returns immediately;
+(`photom_dashboard.py`'s module docstring). The setup cell displays widgets and returns immediately;
 everything happens inside `PhotometryDashboard.handle_message`.
 
 | message | direction | payload | buffers | purpose |
@@ -788,11 +782,9 @@ kernel, which is why `dropzone.js` is hand-rolled around the browser's
 Voici lives in its own pixi feature (`[feature.dash]`), not the default
 environment, because of a version conflict: `voici 0.10.0` depends on
 `voici-core`, which pins `jupyterlite-core >=0.7.0,<0.8.0`, while the default
-environment's unconstrained solve resolves `jupyterlite-core 0.8.1`. Putting
-`voici` in `[dependencies]` would have silently downgraded the JupyterLab lab site
-the default environment used to build (since removed); the split is kept so the
-default environment's solve does not change (the comment above `[feature.dash]`
-in `pixi.toml` records this). Verified by
+environment's unconstrained solve resolves `jupyterlite-core 0.8.1`. The split
+is kept so the default environment's solve does not change (the comment above
+`[feature.dash]` in `pixi.toml`). Verified by
 resolving both environments (`pixi list`):
 
 | environment | `jupyterlite-core` | `anywidget` | `voici` |
@@ -838,7 +830,7 @@ survive unzipping. The kernel cannot discover either SHA itself (bandaid
 has no tags, so its hatch-vcs version string is not a reliable carrier, and
 browser-photom is not a package), so the `build-info` pixi task
 (`scripts/write_build_info.py`) runs on the host — after `fetch-bandaid`,
-before `build`/`build-dash` — and writes `content/build_info.py`
+before `build-dash` — and writes `content/build_info.py`
 (gitignored) from the two git checkouts; the module is copied into the
 kernel with the rest of `content/`. A checkout with tracked changes gets a
 `-dirty` suffix on its SHA, so a starlist from a locally patched tree
@@ -857,7 +849,7 @@ Voici's generated index page lists every notebook under `content/`, since
 build-dash` on `ubuntu-latest` (`pixi.toml` lists `linux-64` alongside
 `osx-arm64` for this reason; the `dash` env resolves the same versions on both),
 copies `pages/index.html` over `dist-dash/index.html` so the site root redirects
-to the dashboard, adds `.nojekyll`, and deploys `dist-dash/` (~260 MB) with
+to the dashboard, adds `.nojekyll`, and deploys `dist-dash/` (~180 MB) with
 `actions/deploy-pages` on every push to `main` (or by hand via
 `workflow_dispatch` from any branch). Public URL:
 `https://mwcraig.github.io/browser-photom/`. All of Voici's emitted URLs are
@@ -874,16 +866,12 @@ tests.
 
 ## 8. The spike: `content/spike_comm.ipynb` (removed)
 
-`content/spike_comm.ipynb` has been removed from the repository; 36972bc is the
-last commit that has it (see the git history). This section is kept as the
-record of what it measured, which is the evidence for `CHUNK_BYTES`.
+Last present in 36972bc; kept as the measurement behind `CHUNK_BYTES`.
 
 It was a standalone measurement notebook, unrelated to the dashboard's own widgets except
 in spirit — it defined its own minimal anywidget (`CommSpike`) and its own tiny
 wire protocol (`down`/`down_arrived`/`down_done` for kernel→JS, `up_request`/`up`
-for JS→kernel)
-so it kept working as a throughput probe even if the real dashboard's widgets
-changed shape. It answered one question the dashboard's chunking design leans on:
+for JS→kernel). It answered one question the dashboard's chunking design leans on:
 how fast is a binary comm buffer in this kernel (xeus-python,
 wasm, under Voici), and does a 4 MiB buffer even survive the round trip intact —
 and it must be run in a browser; a native kernel's numbers are meaningless here,
@@ -968,19 +956,9 @@ chunking protocol itself. The 2026-08-11 run rules this out.
 
 ## 9. Known limits and open questions
 
-- **No resume across a page reload.** This was a real regression relative to the
-  old notebook path, whose queue lived in the IndexedDB-backed contents drive and
-  survived a reload. Accepted deliberately: the only fallback that would restore
-  resumability is persisting incoming bytes to the drive before photometering
-  them, which reintroduces exactly the contents-drive I/O this design exists to
-  remove.
-- **The 2880-byte partial-upload heuristic and `MAX_RETRIES` retry logic are
-  gone.** They existed in the old developer notebook's polling loop to guess whether
-  a file mid-upload was complete (`size % 2880 == 0`, up to 5 retries on read
-  failure) — necessary there because a polling loop only sees files after they
-  land on the drive, with no signal for "still writing." The dashboard doesn't
-  need the guess: JS knows exactly when `file.slice()`/`arrayBuffer()` has read
-  the whole file, and `nchunks` tells the kernel when a file is complete.
+- **No resume across a page reload.** Restoring it would mean persisting
+  incoming bytes to the drive before photometering them, which reintroduces
+  exactly the contents-drive I/O this design exists to remove.
 - **Cancel lands at frame granularity** (~3.4 s), not instantly — see §3.
 - **Only a flat, single folder is accepted per drop.** The front end enforces this
   before any bytes upload: a loose file dropped alongside a folder, more than one
@@ -1002,9 +980,7 @@ chunking protocol itself. The 2026-08-11 run rules this out.
   no early nudge; the dialog, the run-panel notice, the title and the on-return
   banner still cover it. The pointer-exit toast relies on a document-level
   `mouseout` with a null `relatedTarget`, which MDN does not document as a
-  viewport-exit signal: it may miss in some browsers, and inside a page with
-  cross-origin iframes (such as JupyterLab) it can trigger falsely — at most once
-  per run, since it never fires twice. "Hidden" is the browser's `visibilityState`, not what the
+  viewport-exit signal: it may miss in some browsers. "Hidden" is the browser's `visibilityState`, not what the
   user can see: Chrome's occlusion tracking on macOS and Windows reports a
   window that other windows cover completely as hidden, and throttles it
   (confirmed by hand on 2026-10-10), while a tab in its own, partly visible
@@ -1017,19 +993,16 @@ chunking protocol itself. The 2026-08-11 run rules this out.
   late, never early, while the tab is hidden. "Don't show this again" is undone
   from the page (the button under the drop zone, §4) or by clearing the
   `browser-photom:dashboard:skip-tab-warning:v1` key from site data.
-- **Still unmeasured/unverified.** A browser run on 2026-08-11 (`PROGRESS.md`)
+- **Settled by browser runs.** A browser run on 2026-08-11 (`PROGRESS.md`)
   settled the largest structural unknown: anywidget's custom comm messages behave
   the same way under Voici as under plain JupyterLab — the page rendered, the drop
   zone armed and streamed a folder over the comm, and the pipeline ran through
   batch prep (194/388 stars on-frame, matching the native measurement in
   `docs/speedup-plan-2026-08.md` §3 exactly). The two things that run did not
   settle have both been measured since:
-  - **Comm throughput (settled 2026-08-22).** The spike notebook's 2026-08-11
-    per-size timings were invalidated by a stale build (§8) — every round trip
-    landed in the same ~50 ms window regardless of buffer size, an artifact of a
-    pre-pacing build rather than a real measurement. The clean rerun of
-    2026-08-22 (§8) shows comm cost is fixed per-message overhead and noise
-    beside photometry, so `CHUNK_BYTES` stays at 1 MiB.
+  - **Comm throughput (settled 2026-08-22, §8).** Comm cost is fixed
+    per-message overhead, noise beside photometry, so `CHUNK_BYTES` stays at
+    1 MiB.
   - **Per-frame time, end to end (now measured)** — the whole performance premise of §1. The
     2026-08-11 run couldn't answer this either: at the time, the dashboard only
     logged skips, so successful frames left no trace but an advancing counter.
@@ -1054,7 +1027,7 @@ schema package; `docs/development.md` says how the host tests get it.
 |---|---|
 | `tests/test_chunk_assembly.py` | `ChunkAssembler` (ordering, out-of-order/duplicate/mismatched-`nchunks` rejection, basename sanitization against `../` paths, binary exactness, multiple files in flight) and `FrameProcessor` (MEMFS copy removed on success, on a returned skip string, and on a raised exception) |
 | `tests/test_dashboard_flow.py` | `PhotometryDashboard`'s full message protocol end to end, via a `FakeWidget` stand-in for anywidget: manifest → chunk/ack sequencing → file_done → run_done, cancel mid-upload, zip_request/zip/zip_error, malformed and buffer-less chunk messages, a second manifest restarting a finished run, and `hidden_episode` (recorded mid-run, after `run_done` and after a cancel; the 2 s threshold; reset by a new manifest but not a refused one; dismiss; the banner's "keep this tab visible" instruction only mid-run; malformed payloads ignored with no `error`; the `_HANDLERS` row's failure reply pinned to `hidden_episode_error`; a nonpositive `slowdown_factor` refused), and the reporting hooks (a raising hook costs nothing; a cancel with a reason hands `on_end` its reason and message, the first cancel's only; two-argument `on_end` hooks still called for `done` and bare cancels) |
-| `tests/test_bandaid_processor.py` | `make_bandaid_processor` against stub `bandaid`, `env_setup` and `ballet_sgemm` modules in `sys.modules`: bandaid warnings forwarded to the log as one `bandaid: ` line (bandaid's longest real per-server line whole, a multi-line message cut to its first line, an over-long one cut to 200 characters), `exc_info` records and INFO left out, non-catalog templates once per run until `reset()` or a rebuild, catalog warnings every time, one handler however often the processor is built, a raising `log` swallowed; the `Preparing the batch from <name>...` line before every `prepare_batch` call and only then, a non-Gaia `BatchPrepError` retried on the next frame, a fast Gaia failure (0.3 s, and exactly at the 10 s threshold) likewise, a slow one keeping its `batch prep failed: ` reason and starting a 60 s cooldown whose frames are skipped with the short reason without calling `prepare_batch` or emitting QA, the retry after it, doubling to the 600 s cap, a non-Gaia failure leaving the step alone, the caller's `retry_hint` in the cooldown line, a new drop after success and `reset()` starting over |
+| `tests/test_bandaid_processor.py` | `make_bandaid_processor` against stub `bandaid`, `env_setup` and `ballet_sgemm` modules in `sys.modules`: bandaid warnings forwarded to the log as one `bandaid: ` line (bandaid's longest real per-server line whole, a multi-line message cut to its first line, an over-long one cut to 200 characters), `exc_info` records and INFO left out, non-catalog templates once per run until `reset()` or a rebuild, catalog warnings every time, one handler however often the processor is built, a raising `log` swallowed; the `Preparing the batch from <name>...` line before every `prepare_batch` call and only then, a non-Gaia `BatchPrepError` retried on the next frame, a fast Gaia failure (0.3 s, and exactly at the 10 s threshold) likewise, a slow one keeping its `batch prep failed: ` reason and starting a 60 s cooldown whose frames are skipped with the short reason without calling `prepare_batch` or emitting QA, the retry after it, doubling to the 600 s cap, a non-Gaia failure leaving the step alone, a new drop after success and `reset()` starting over |
 | `tests/test_metadata.py` | `validate_metadata`'s required/optional field rules, numeric parsing, the lat/lon range checks, and the observer-code and elevation rules, which the form leaves to the starlist schema (codes not typed in ASCII refused first) |
 | `tests/test_run_state.py` | `RunState` counters — uploaded/processed/skipped/remaining bookkeeping, `finished`, and that `remaining` never goes negative |
 | `tests/test_zip.py` | `build_results_zip` — flattening to basenames, `.star`-only filtering, sorted and byte-deterministic output, and its error cases (empty/missing directory) |

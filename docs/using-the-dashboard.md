@@ -29,8 +29,7 @@ pixi run serve-dash   # serve dist-dash/ at http://localhost:8010
 ```
 
 Then open
-<http://localhost:8010/voici/render/photometry_dashboard.html> directly;
-Voici's own index page at the root only lists it.
+<http://localhost:8010/voici/render/photometry_dashboard.html>.
 
 ## The form
 
@@ -58,8 +57,7 @@ leftovers.
 
 Chrome throttles the main thread of a hidden tab, and every frame the
 dashboard reads passes through it, so a hidden tab slows a run about 7x
-(measured with an earlier developer notebook, since removed; see
-`docs/speedup-plan-2026-08.md`). The dashboard says so at each point it matters: a
+(see `docs/speedup-plan-2026-08.md`). The dashboard says so at each point it matters: a
 dialog before the run starts (with a "Don't show this again" box, remembered
 in the browser; a "Show the tab warning again" button appears under the drop
 zone to undo it), a notice above the progress bar for the whole run, a

@@ -105,8 +105,7 @@ missing, so the tests run offline once the clone is there.
   build); also the `dash` feature environment (`voici`, pinned `anywidget`) used by `pixi run build-dash`.
 - `PLAN.md` — the original three-step plan (trim the WASM env, local file access,
   astroquery) this repo started from; historical, kept as written, superseded in part
-  per its own header note. The JupyterLite lab site, astrowidgets and the local helper
-  it describes have since been removed.
+  per its own header note.
 - `PROGRESS.md` — dated log of what's been built and browser-verified, in the order it
   happened; the primary record of what's done vs. still open.
 

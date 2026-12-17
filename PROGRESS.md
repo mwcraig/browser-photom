@@ -2698,13 +2698,19 @@ Removed:
   still reach the kernel as requirements of scikit-image: the new build
   has `matplotlib-base` 3.11.2 and `pillow` 13.0.0, and only the thin
   `matplotlib` wrapper package is gone.
-- The `on_prep` hook of `make_bandaid_processor` (only the watch notebook
-  passed it).
+- The `on_prep`, `cnn` and `retry_hint` options of
+  `make_bandaid_processor`. Only the watch notebook used them differently
+  from the dashboard: `on_prep` for its stage timer and target star, `cnn`
+  for its pre-loaded weights, `retry_hint` for its own wording. The tests'
+  stand-in CNN already comes from their stub `ballet_sgemm`, and the
+  dashboard's hint ("drop the folder or files again to retry now") is now
+  written into the cooldown log line itself, unchanged word for word.
 - The "Developer notebooks" link on `pages/index.html`.
 
 Kept on purpose:
 
-- `cnn=` and `log=print` on `make_bandaid_processor` (the tests use them).
+- The `log=print` default and the `on_result(name, by_filter, prep)`
+  signature of `make_bandaid_processor`.
 - pixi `[dependencies]` (`jupyterlite-core`, `jupyter_server`, `pip`) and
   the `[feature.dash]` split, so neither environment's solve changes; only
   the comment changed. `pixi.lock` is unchanged.
@@ -2722,8 +2728,9 @@ Comments and docs that described the notebooks, the lab site or the helper
 as current were rewritten; where a design reason was given by contrast
 with the old drive-polling notebook, the reason stays.
 
-Tests: `pixi run test` 627 passed, `pixi run test-js` 110 passed, worker
-tests 81 passed: the same counts as before the change.
+Tests: `pixi run test` 626 passed (627 before; the one test of a
+caller-supplied `retry_hint` is gone), `pixi run test-js` 110 passed,
+worker tests 81 passed.
 
 Browser build (bandaid 3ff5ac9, feedback URL unset, built on the scratch
 drive): `voici/render/` holds only `photometry_dashboard.html`, `files/`
@@ -2734,8 +2741,11 @@ ipyevents, traittypes, matplotlib (the wrapper) and pandas (pandas came in
 only for bqplot; nothing in `content/`, bandaid, eloy or twirl imports
 it), and lazy-importer arrived. Five LS Psc frames in headless Chrome:
 the form came up with no Python error and no ImportError for matplotlib
-or PIL in the console, 5/5 photometered, 0 skipped, median 0.7 s/frame. Against the native 3ff5ac9 reference the rows match
+or PIL in the console, 5/5 photometered, 0 skipped, median 0.7 s/frame.
+Against the native 3ff5ac9 reference the rows match
 one for one in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max
 |dx|, |dy| 1.2e-4 px, tot_count max 2.1e-3 relative (a 5-frame run has
 no static replacement map, so small differences against the 155-frame
-reference are expected).
+reference are expected). The code changes after this run only removed the
+two unused options `cnn` and `retry_hint`, and trimmed comments and docs;
+the run was not repeated.

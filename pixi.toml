@@ -148,11 +148,9 @@ pydantic = ">=2.11"
 numpy = "*"
 nodejs = "*"
 
-# Voici lives in its own environment on purpose: voici 0.10 -> voici-core pins
-# jupyterlite-core >=0.7,<0.8, and the default environment resolves 0.8.x.
-# The split dates from a JupyterLite lab site (since removed) that the default
-# environment built with jupyterlite-core 0.8.x; it is kept so the default
-# environment's solve does not change.
+# Voici lives in its own environment: voici 0.10 -> voici-core pins
+# jupyterlite-core >=0.7,<0.8, while the default environment resolves 0.8.x.
+# Kept split so neither environment's solve changes.
 [feature.dash.dependencies]
 voici = "*"
 anywidget = "==0.11.0"

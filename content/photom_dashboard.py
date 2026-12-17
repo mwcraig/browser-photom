@@ -14,8 +14,10 @@ The kernel only receives comm messages while it is idle, so there is no loop
 here: everything happens inside `PhotometryDashboard.handle_message`.
 
 Everything above `make_bandaid_processor` is import-free beyond the standard
-library, so `pixi run test` needs neither numpy, astropy nor bandaid — the
-photometry is injected as a `process_frame(path, name)` callable.
+library, except that `validate_metadata` imports the starlist schema package
+(pydantic and numpy) when it is called. So `pixi run test` needs neither
+astropy nor bandaid — the photometry is injected as a
+`process_frame(path, name)` callable.
 """
 
 from __future__ import annotations
@@ -24,7 +26,6 @@ import io
 import logging
 import math
 import os
-import re
 import statistics
 import time
 import zipfile
@@ -174,11 +175,9 @@ def _as_number(value):
         number = float(text)
     except ValueError:
         return "bad", None
-    # `float()` accepts "nan"/"inf"/"-inf", and neither survives downstream:
-    # the lat/lon bound check
-    # is `abs(value) > limit`, which is False for NaN -- so a typed "nan" would
-    # sail through validation and into USER_META, and from there into every
-    # frame's airmass transform.
+    # `float()` accepts "nan"/"inf"/"-inf". They are classed as not a number
+    # here, so the form says so; passed on, the schema would refuse them and
+    # the form would report a range error instead.
     return ("ok", number) if math.isfinite(number) else ("bad", None)
 
 
@@ -187,15 +186,24 @@ def _as_number(value):
 # say whether the form can fix a prep frame's missing output keys.
 FORM_METADATA_KEYS = frozenset({"observer", "site_elev", "site_lat", "site_lon"})
 
-# Copied from AAVSO starlist schema 1.0.0 (`StarList.observer`'s pattern and
-# `StarList.site_elev`'s minimum and maximum). bandaid leaves both rules to
-# the schema, which applies them when a frame's file is written: without the
-# same check here a mistyped code or elevation would photometer every frame
-# and then skip every one. `tests/test_metadata.py` compares these with the
-# schema in the fetched clone, so a new schema tag that moves them fails there.
-OBSERVER_CODE_PATTERN = r"^[A-Z]{2,7}$"
-SITE_ELEV_MIN_M = -500
-SITE_ELEV_MAX_M = 9000
+
+def _schema_refuses(fields):
+    """The names of these StarList fields that the starlist schema refuses.
+
+    Only the form's own fields are passed. The schema reports every failing
+    field at once, each by name, so the "missing" errors for all the other
+    StarList fields are dropped by keeping only the names given here.
+    Imported here, not at the top: the schema package needs pydantic, and
+    this module must import without it (as with `import bandaid` below).
+    """
+    from aavso_starlist_schema import StarList
+    from pydantic import ValidationError
+
+    try:
+        StarList.model_validate(fields)
+    except ValidationError as exc:
+        return {e["loc"][0] for e in exc.errors() if e["loc"]} & set(fields)
+    return set()
 
 
 def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None):
@@ -210,48 +218,66 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     header wins. Real Seestar frames carry no ``SITEELEV`` and no observer
     code, so those two have nothing to fall back to and are required.
 
-    The observer code and the elevation must also satisfy the starlist
-    schema (`OBSERVER_CODE_PATTERN`, `SITE_ELEV_MIN_M`, `SITE_ELEV_MAX_M`);
-    a value that does not is reported and left out of the result.
+    Every value that is filled in must also pass the starlist schema, which
+    bandaid applies when a frame's file is written: without the check here
+    a mistyped code or elevation would photometer every frame and then skip
+    every one. The schema decides (`_schema_refuses`); the messages are the
+    form's own, since pydantic's are not fit for a form. A value the schema
+    refuses is reported and left out of the result. The observer code must
+    be typed in ASCII: `str.upper()` turns some other letters into A to Z
+    ("ß" into "SS"), which the schema would then accept.
     """
     meta = {}
     errors = []
 
-    text = "" if observer is None else str(observer).strip().upper()
+    # Clean up what was typed, then let the schema judge every value that
+    # is there to judge, all in one call.
+    text = "" if observer is None else str(observer).strip()
+    code = text.upper() if text and text.isascii() else None
+    elev_kind, elev = _as_number(site_elev)
+    lat_kind, lat = _as_number(site_lat)
+    lon_kind, lon = _as_number(site_lon)
+    candidates = {
+        key: value
+        for key, value in (
+            ("observer", code),
+            ("site_elev", elev),
+            ("site_lat", lat),
+            ("site_lon", lon),
+        )
+        if value is not None
+    }
+    refused = _schema_refuses(candidates) if candidates else set()
+
     if not text:
         errors.append("Observer code is required (your AAVSO obscode).")
-    elif re.fullmatch(OBSERVER_CODE_PATTERN, text):
-        meta["observer"] = text
+    elif code is not None and "observer" not in refused:
+        meta["observer"] = code
     else:
         errors.append(
             "Observer code must be 2 to 7 letters, as AAVSO issued it "
             "(no digits, spaces or punctuation)."
         )
 
-    kind, elev = _as_number(site_elev)
-    if kind == "ok" and SITE_ELEV_MIN_M <= elev <= SITE_ELEV_MAX_M:
+    if elev_kind == "ok" and "site_elev" not in refused:
         meta["site_elev"] = elev
-    elif kind == "ok":
-        errors.append(
-            f"Site elevation must be between {SITE_ELEV_MIN_M} and "
-            f"{SITE_ELEV_MAX_M} metres."
-        )
-    elif kind == "blank":
+    elif elev_kind == "ok":
+        errors.append("Site elevation must be between -500 and 9000 metres.")
+    elif elev_kind == "blank":
         errors.append("Site elevation (m) is required; frame headers do not carry it.")
     else:
         errors.append("Site elevation must be a number (metres).")
 
-    for key, label, limit, raw in (
-        ("site_lat", "Latitude", 90.0, site_lat),
-        ("site_lon", "Longitude", 180.0, site_lon),
+    for key, label, limit, kind, value in (
+        ("site_lat", "Latitude", 90, lat_kind, lat),
+        ("site_lon", "Longitude", 180, lon_kind, lon),
     ):
-        kind, value = _as_number(raw)
         if kind == "blank":
             continue  # fall back to the header card
         if kind == "bad":
             errors.append(f"{label} must be a number (decimal degrees) or blank.")
-        elif abs(value) > limit:
-            errors.append(f"{label} must be between -{limit:g} and {limit:g} degrees.")
+        elif key in refused:
+            errors.append(f"{label} must be between -{limit} and {limit} degrees.")
         else:
             meta[key] = value
 

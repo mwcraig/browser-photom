@@ -2597,20 +2597,26 @@ What changed here:
   in the output file names.
 - The form now applies two of the schema's rules before the drop zone is
   enabled: the observer code must be 2 to 7 letters and the site elevation
-  between -500 and 9000 m (`validate_metadata`). bandaid no longer checks
+  between -500 and 9000 m (`validate_metadata`). bandaid does not check
   the code at the start of a run, so without this a mistyped code would
   photometer every frame and then skip every one at write time; at 3ff5ac9
-  such a code was written into the files. The rules are copied
-  (`OBSERVER_CODE_PATTERN`, `SITE_ELEV_MIN_M`, `SITE_ELEV_MAX_M`), and a
-  test compares them with the schema in the fetched clone. The tester
+  such a code was written into the files. The rules are not copied: the
+  form passes its own fields to the schema's `StarList.model_validate`
+  and keeps the errors that name them (latitude and longitude too, which
+  were hand copies before), with its own wording for the messages. A code
+  not typed in ASCII is refused first, since `str.upper()` turns "ß" into
+  "SS" and the schema would accept the result. The host test environment
+  gained pydantic and numpy, `pytest.ini` imports the schema package from
+  the clone, and `pixi run test` fetches the clone first. The watch
+  notebook runs its `USER_META` through the same check. The tester
   report's own note about an observer code it cannot take (1 to 10 letters
   or digits) now shows only for a code the form accepted, which the form's
   stricter rule makes unreachable; it stays as a guard. This was added
   after the LS Psc runs below, whose form values pass both rules; the
   browser build was not made again for it.
 
-Tests: `pixi run test` 650 passed (23 new: 1 for the write-time skip row,
-22 for the form rules), `pixi run test-js` 110 passed, worker tests 81
+Tests: `pixi run test` 653 passed (26 new: 1 for the write-time skip row,
+25 for the form rules), `pixi run test-js` 110 passed, worker tests 81
 passed.
 
 LS Psc, 155 frames, at 702c844:

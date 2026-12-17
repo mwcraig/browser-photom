@@ -124,7 +124,10 @@ serve = "python -m http.server 8000 --directory dist"
 # Image file server + CORS proxy on :8001 (see content/helper.py), e.g.
 #   pixi run helper ~/Downloads/ey_uma
 helper = "python scripts/local_helper.py"
-test = "pytest"
+# The form check (`validate_metadata`) calls the starlist schema package,
+# which pytest imports from the clone's source (pytest.ini), so the clone
+# is fetched first, at the pinned tag.
+test = { cmd = "pytest", depends-on = ["fetch-starlist-schema"] }
 # The glob is quoted so node expands it: node >= 22 treats a bare directory
 # positional as a glob pattern and matches the directory itself, not the
 # files under it.
@@ -144,6 +147,11 @@ anywidget = "==0.11.0"
 pytest = "*"
 # tests/test_feedback_*.py validate report chunks against feedback/report.schema.json
 jsonschema = "*"
+# The starlist schema package's own imports, for the host tests of the form
+# check; the package itself comes from `fetch-starlist-schema`, and it needs
+# pydantic 2.11 or later.
+pydantic = ">=2.11"
+numpy = "*"
 nodejs = "*"
 
 # Voici lives in its own environment on purpose: voici 0.10 -> voici-core pins

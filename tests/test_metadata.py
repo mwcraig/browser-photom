@@ -7,12 +7,8 @@ those two are required here and lat/lon are optional overrides that fall back
 to the header when left blank.
 """
 
-import json
-from pathlib import Path
-
 import pytest
 
-import photom_dashboard
 from photom_dashboard import FORM_METADATA_KEYS, validate_metadata
 
 
@@ -42,11 +38,19 @@ def test_observer_codes_of_two_to_seven_letters_are_accepted(code):
     assert meta["observer"] == code.strip().upper()
 
 
-@pytest.mark.parametrize("code", ["A", "ABCDEFGH", "AB1", "AB-C", "AB C", "ÉTÉ", "123"])
+@pytest.mark.parametrize(
+    "code",
+    [
+        "A", "ABCDEFGH", "AB1", "AB-C", "AB C", "ÉTÉ", "123",
+        # str.upper() turns these into ASS, FF, II and ST, which the schema
+        # accepts; they are refused because they were not typed in ASCII.
+        "aß", "ﬀ", "ıı", "ſt",
+    ],
+)
 def test_an_observer_code_the_starlist_schema_refuses_is_refused_here(code):
     # bandaid leaves this rule to the schema, which applies it when a frame's
     # file is written: unchecked here, every frame would be photometered and
-    # then skipped.
+    # then skipped. The form asks the schema itself.
     meta, errors = validate_metadata(observer=code, site_elev=1675)
     assert "observer" not in meta
     assert errors == [
@@ -57,6 +61,9 @@ def test_an_observer_code_the_starlist_schema_refuses_is_refused_here(code):
 
 @pytest.mark.parametrize("elev", [-500, "-500", 0, 9000, "9000.0"])
 def test_elevations_inside_the_starlist_schemas_range_are_accepted(elev):
+    # The schema's range includes both ends (-500 <= elev <= 9000), so each
+    # end is tried, as a number and as text. An accepted value comes back
+    # as a float.
     meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
     assert errors == []
     assert meta["site_elev"] == float(elev)
@@ -64,26 +71,12 @@ def test_elevations_inside_the_starlist_schemas_range_are_accepted(elev):
 
 @pytest.mark.parametrize("elev", [-500.5, "-501", 9000.1, "16750", 1e6])
 def test_an_elevation_outside_the_starlist_schemas_range_is_refused(elev):
+    # Just past each end of the range, and far past it: an extra digit
+    # (16750 for 1675) is the likely slip. The value is left out of the
+    # result and the message names the range.
     meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
     assert "site_elev" not in meta
     assert errors == ["Site elevation must be between -500 and 9000 metres."]
-
-
-def test_the_copied_rules_match_the_fetched_starlist_schema():
-    # The form's rules are copies of the schema's. This reads the schema the
-    # `fetch-starlist-schema` task checked out; a checkout without the clone
-    # (or with an older layout) has nothing to compare with.
-    definition = (
-        Path(__file__).parent.parent / "aavso-public-utils-src" / "schemas"
-        / "starlist" / "src" / "aavso_starlist_schema" / "data"
-        / "schema_definition.json"
-    )
-    if not definition.exists():
-        pytest.skip("no fetched starlist schema to compare with")
-    fields = json.loads(definition.read_text())["$defs"]["StarList"]["properties"]
-    assert fields["observer"]["pattern"] == photom_dashboard.OBSERVER_CODE_PATTERN
-    assert fields["site_elev"]["minimum"] == photom_dashboard.SITE_ELEV_MIN_M
-    assert fields["site_elev"]["maximum"] == photom_dashboard.SITE_ELEV_MAX_M
 
 
 @pytest.mark.parametrize("blank", [None, "", "   "])
@@ -101,8 +94,8 @@ def test_elevation_must_be_numeric():
 
 @pytest.mark.parametrize("text", ["nan", "NaN", "inf", "-inf", "infinity"])
 def test_non_finite_elevation_is_rejected(text):
-    # float() accepts all of these, and nothing downstream would catch them:
-    # site_elev has no range check at all.
+    # float() accepts all of these. They are reported as not a number,
+    # before the range check sees them.
     meta, errors = validate_metadata(observer="LGEB", site_elev=text)
     assert "site_elev" not in meta
     assert any("number" in e.lower() for e in errors)
@@ -110,8 +103,8 @@ def test_non_finite_elevation_is_rejected(text):
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_lat_lon_are_rejected(value):
-    # The range check is `abs(value) > limit`, which is False for NaN -- so
-    # without an explicit finiteness test a NaN latitude passes validation.
+    # Each is reported as not a number (two errors, not a range message),
+    # before the schema's range check sees it.
     meta, errors = validate_metadata(
         observer="LGEB", site_elev=1675, site_lat=value, site_lon=value
     )

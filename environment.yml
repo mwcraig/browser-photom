@@ -10,9 +10,9 @@ dependencies:
   - xeus-python
   - numpy
   # astropy-base = full astropy package without the metapackage's "recommended"
-  # extras (pandas, pyarrow, dask, s3fs, h5py, ...) that astrowidgets doesn't need
+  # extras (pandas, pyarrow, dask, s3fs, h5py, ...) that the dashboard doesn't need
   - astropy-base
-  # pure-Python (noarch); queries need the local CORS proxy — see content/helper.py
+  # pure-Python (noarch); bandaid's Gaia DR3 query goes through its VizieR client
   - astroquery
   - matplotlib
   - pillow
@@ -33,15 +33,7 @@ dependencies:
   # version must match pixi.toml exactly — jupyterlite copies the prebuilt
   # front end from the *host* env, and a mismatch silently fails to register.
   - anywidget==0.11.0
-  - ipyevents
-  - bqplot>=0.13
-  - bqplot-gl
-  # bqplot-image-gl comes from PyPI below: conda-forge only has 1.9.2, whose
-  # JS targets bqplot 0.12 and silently renders nothing with bqplot 0.13
   - pip:
-      - bqplot-image-gl==1.10.1
-      - astro-image-display-api
-      - ./astrowidgets-src
       # jupyterlite-xeus pip does NOT resolve dependencies — deliberately, so
       # huggingface_hub, jax, and twirl's numpy<2 pin never enter the env.
       # Pinned: twirl 0.6.0 (PyPI 2026-10-26) rewrote find_transform with

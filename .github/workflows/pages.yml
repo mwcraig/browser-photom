@@ -32,8 +32,8 @@ jobs:
           environments: dash
           cache: true
 
-      # Also runs the fetch-* tasks (full clones of bandaid, eloy, astrowidgets,
-      # and AAVSO/public-utils for the starlist schema) that environment.yml's
+      # Also runs the fetch-* tasks (full clones of bandaid, eloy, and
+      # AAVSO/public-utils for the starlist schema) that environment.yml's
       # pip: block points at.
       # FEEDBACK_URL is an optional repository variable (Settings -> Secrets
       # and variables -> Actions -> Variables): the opt-in tester-report

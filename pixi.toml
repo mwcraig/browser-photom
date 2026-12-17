@@ -10,7 +10,6 @@ version = "0.1.0"
 # lets the fetch/pull/checkout fail loudly: the earlier `cmd 2>/dev/null ||
 # git clone` shape hid the real error (a dirty tree, an unfetched commit) and
 # then failed on "destination path already exists" instead.
-fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/astropy/astrowidgets astrowidgets-src) && git -C astrowidgets-src pull --ff-only"
 # Full clone (not shallow) so hatch-vcs sees tags. Pinned (detached HEAD) to the
 # bandaid commit the dashboard was validated against, so a redeploy cannot
 # silently pick up whatever bandaid main is at build time. 702c844 is the
@@ -100,8 +99,7 @@ fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/
 # Gaia DR3 query's fallbacks (VizieR CDS, IDIA, CfA, then GAVO TAP; PRs
 # #170-#172) and the per-channel Seestar50 egain (PR #173).
 # Move the pin deliberately, together with the call in
-# `make_bandaid_processor` (the one place this repo calls bandaid; the watch
-# notebook goes through it too).
+# `make_bandaid_processor` (the one place this repo calls bandaid).
 fetch-bandaid = "(test -d bandaid-src || git clone https://github.com/mwcraig/bandaid bandaid-src) && git -C bandaid-src fetch && git -C bandaid-src checkout 702c844"
 # Pinned to the commit bandaid's pyproject pins (detached HEAD)
 fetch-eloy = "(test -d eloy-src || git clone https://github.com/mwcraig/eloy eloy-src) && git -C eloy-src fetch && git -C eloy-src checkout a056c91a945772e0520a89695f8fcd16fda36870"
@@ -117,15 +115,9 @@ fetch-starlist-schema = { cmd = "(test -d aavso-public-utils-src || git clone ht
 # SHAs this build embeds in every starlist's file name and in the zip name --
 # the starlist schema's `photometry_software` field is filled by bandaid with
 # its own version only, so it cannot name the browser-photom commit. After
-# fetch-bandaid
-# so the SHA is the pinned checkout's, and before either build so the module
-# is copied into the kernel with the rest of content/.
+# fetch-bandaid so the SHA is the pinned checkout's, and before build-dash so
+# the module is copied into the kernel with the rest of content/.
 build-info = { cmd = "python scripts/write_build_info.py", depends-on = ["fetch-bandaid"] }
-build = { cmd = "jupyter lite build --contents content --output-dir dist", depends-on = ["fetch-astrowidgets", "fetch-bandaid", "fetch-eloy", "fetch-starlist-schema", "build-info"] }
-serve = "python -m http.server 8000 --directory dist"
-# Image file server + CORS proxy on :8001 (see content/helper.py), e.g.
-#   pixi run helper ~/Downloads/ey_uma
-helper = "python scripts/local_helper.py"
 # The form check (`validate_metadata`) calls the starlist schema package,
 # which pytest imports from the clone's source (pytest.ini), so the clone
 # is checked out at the pinned tag first.
@@ -158,14 +150,15 @@ nodejs = "*"
 
 # Voici lives in its own environment on purpose: voici 0.10 -> voici-core pins
 # jupyterlite-core >=0.7,<0.8, and the default environment resolves 0.8.x.
-# Putting voici in [dependencies] would silently downgrade the JupyterLab dev
-# site that `pixi run build` produces.
+# The split dates from a JupyterLite lab site (since removed) that the default
+# environment built with jupyterlite-core 0.8.x; it is kept so the default
+# environment's solve does not change.
 [feature.dash.dependencies]
 voici = "*"
 anywidget = "==0.11.0"
 
 [feature.dash.tasks]
-build-dash = { cmd = "voici build --contents content --output-dir dist-dash", depends-on = ["fetch-astrowidgets", "fetch-bandaid", "fetch-eloy", "fetch-starlist-schema", "build-info"] }
+build-dash = { cmd = "voici build --contents content --output-dir dist-dash", depends-on = ["fetch-bandaid", "fetch-eloy", "fetch-starlist-schema", "build-info"] }
 serve-dash = "python -m http.server 8010 --directory dist-dash"
 
 [environments]

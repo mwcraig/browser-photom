@@ -2,7 +2,8 @@
 
 The file count is known up front because the JS drop handler enumerates every
 entry before reading a byte, so `remaining` is a real number here and not the
-"unknown until the folder stops growing" guess the watch loop had to make.
+"unknown until the folder stops growing" guess an earlier folder-polling
+notebook (since removed) had to make.
 """
 
 import pytest

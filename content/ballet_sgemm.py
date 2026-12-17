@@ -1,8 +1,6 @@
 """The Ballet CNN, weights download and all, routed through scipy's BLAS.
 
-One implementation for both front ends: `photom_dashboard.py` (the Voici
-dashboard) and `watch_photometry.ipynb` (the developer/watch notebook) import
-this module instead of carrying copies that can drift. Heavy imports live
+Imported by `photom_dashboard.py` (the Voici dashboard). Heavy imports live
 inside `load_cnn` so the host-side test suite can import consumers of this
 module without numpy, scipy, or bandaid installed.
 """

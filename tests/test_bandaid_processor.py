@@ -283,8 +283,8 @@ def test_the_handler_is_installed_once_and_follows_the_newest_log(build):
     assert len(our_handlers()) == 1
     logging.getLogger("bandaid").warning("hello")
     assert first == ["bandaid: once per run"] and second == ["bandaid: hello"]
-    # A rebuilt processor is a new run (the watch notebook's cell re-run, say)
-    # and its once-per-run warnings start over.
+    # A rebuilt processor is a new run and its once-per-run warnings start
+    # over.
     logging.getLogger("bandaid.photometry").warning("once per run")
     assert second[-1] == "bandaid: once per run"
 

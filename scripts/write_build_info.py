@@ -1,7 +1,8 @@
 """Write content/build_info.py: the git SHAs a build of the dashboard embeds.
 
-The starlist schema has no field yet for the software that produced a
-starlist, so until it does the dashboard stamps the two SHAs that matter
+Starlist schema 1.0.0 has a ``photometry_software`` field, but bandaid
+fills it with its own version only, so it cannot name this repo's commit.
+The dashboard therefore stamps the two SHAs that matter
 -- the pinned bandaid commit and this repo's own commit -- into every
 ``.star`` file name and into the zip name (`photom_dashboard.provenance_tag`).
 Neither SHA is knowable from inside the kernel: bandaid has no tags, so its

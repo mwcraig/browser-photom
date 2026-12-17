@@ -52,4 +52,6 @@ dependencies:
       - twirl==0.5.2
       - ./eloy-src
       - ./bandaid-src
-      - ./aavso-starlist-schema-src
+      # The starlist schema package is a subdirectory of AAVSO/public-utils,
+      # checked out by `pixi run fetch-starlist-schema` at the tag bandaid pins.
+      - ./aavso-public-utils-src/schemas/starlist

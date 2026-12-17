@@ -82,10 +82,12 @@ class ProtocolError(Exception):
 # Provenance
 # --------------------------------------------------------------------------
 #
-# The starlist schema has no field yet for the software that produced a
-# starlist. Until it does, the two SHAs that determine a starlist's numbers
-# -- the pinned bandaid commit and this repo's commit -- ride in the file
-# names: every `.star` is `<stem>.<tag>.star` and the download is
+# Starlist schema 1.0.0 has a `photometry_software` field, but bandaid fills
+# it with its own version only (`["bandaid <version>"]`) and overwrites
+# anything a caller passes, so it cannot name this repo's commit. The two
+# SHAs that determine a starlist's numbers -- the pinned bandaid commit and
+# this repo's commit -- therefore still ride in the file names: every
+# `.star` is `<stem>.<tag>.star` and the download is
 # `<run>-starlists.<tag>.zip`, with `<tag>` = `bandaid-<sha>.browser-photom-
 # <sha>`. The SHAs come from `build_info.py`, which `pixi run build-info`
 # (scripts/write_build_info.py) generates on the host from the two git
@@ -1307,8 +1309,8 @@ def make_bandaid_processor(
     frame that reached bandaid's per-frame step, measured or not, with the
     frame's final QA record: bandaid's own `FrameResult.qa` (a dict keyed by
     `bandaid.QA_MANIFEST_COLUMNS`, every value a plain str/int/float/bool/
-    None), or the ``skipped`` record rebuilt with `qa_record_skipped` when
-    the writer raised a `FrameError` after photometry -- the same row
+    None), or that record with the ``skipped`` status of `qa_record_skipped`
+    when the writer raised a `FrameError` after photometry -- the same row
     bandaid's own `process_batch` would have put in its QA manifest -- and
     the `FrameResult.schema_version` the record was built under (the tester
     reports carry it as ``qa_schema``, so a report says which column set its
@@ -1628,10 +1630,12 @@ def make_bandaid_processor(
             bandaid.write_starlist_set(by_filter, star_path)
         except FrameError as exc:
             # A frame-quality error at write time (`StarListValidationError`)
-            # is this frame's problem, skipped like any other; its QA row is
-            # rebuilt as `process_batch` rebuilds it. Anything else is a
-            # systemic write failure and propagates.
-            qa = qa_record_skipped(name, exc, pointing_offset=result.pointing_offset)
+            # is this frame's problem, skipped like any other. Its QA row is
+            # built as `process_batch` builds it since bandaid 702c844: the
+            # frame was photometered, so the row keeps what was measured and
+            # only its status changes. Anything else is a systemic write
+            # failure and propagates.
+            qa = {**qa, "status": qa_record_skipped(name, exc)["status"]}
             emit_qa(name, qa, result.schema_version)
             return str(exc)
         # One line per frame, the same shape the watch notebook printed. The

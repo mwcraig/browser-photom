@@ -12,6 +12,9 @@ _output/
 astrowidgets-src/
 bandaid-src/
 eloy-src/
+aavso-public-utils-src/
+# the schema's old home, no longer fetched; a checkout made before
+# 2026-12-17 may still have it
 aavso-starlist-schema-src/
 
 # written by `pixi run build-info` (scripts/write_build_info.py): the SHAs

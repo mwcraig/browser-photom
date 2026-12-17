@@ -89,8 +89,9 @@ Python values). The dashboard calls it with `fail_fast=False`, so an
 unexpected error inside bandaid becomes an `error` result with a QA record
 rather than an exception, and reports it with the same `Type: message` text
 `FrameProcessor` prints for a raised one. A `FrameError` the writer raises
-after photometry (`StarListValidationError`) is skipped like any other, with
-its row rebuilt by `qa_record_skipped` as `process_batch` does. The final
+after photometry (`StarListValidationError`) is skipped like any other; its
+row keeps what was measured and takes the skipped status of
+`qa_record_skipped`, as `process_batch` does since bandaid 702c844. The final
 row of every frame that reached the per-frame step goes to the `on_qa(name,
 qa, schema_version)` hook, which the opt-in tester reports consume (§11),
 after mapping non-finite floats to null. The
@@ -194,7 +195,42 @@ bandaid CLI now behaves the same way over a folder, which is what bandaid
 photometry is unchanged; native e29ed5c is byte-identical to native
 66b4e03 and 98183ca on the 155 LS Psc frames, and the browser agrees with
 native as before (numbers in PROGRESS).
-The pin is now 3ff5ac9 (2026-11-30, bandaid PR #199 after PR #198, 25
+The pin is now 702c844 (2026-12-17, bandaid PR #211 after PRs #200 and
+#205, 38 commits past 3ff5ac9). bandaid now writes `.star` files to AAVSO
+starlist schema 1.0.0, and takes the schema package from the
+`schemas/starlist` subdirectory of AAVSO/public-utils at the tag
+`aavso-starlist-schema-v1.0.0rc1`; the `fetch-starlist-schema` task and
+`environment.yml` follow it there (the old mwcraig/aavso-starlist-schema
+repository is archived). What that changes for the dashboard:
+
+- Every file states `schema_version` "1.0.0" and a `photometry_software`
+  list, `["bandaid <version>"]`, which bandaid fills itself. It may also
+  carry `absolute_focus` (from the Seestar's `FOCUSPOS` card), `bias`, and
+  a per-star `fwhm`, which bandaid writes as null; the frame's FWHM stays
+  in each list's `fwhm`. The file names are unchanged.
+- The schema is stricter, and a frame whose file fails it is skipped at
+  write time with a `StarListValidationError` that names the field. It
+  refuses NaN, infinity and unknown keys; the observer code must be 2 to 7
+  capital letters and the site elevation between -500 and 9000 m. bandaid
+  no longer checks the observer code itself, and the form checks only that
+  one was given, so a code that breaks the rule skips every frame of the
+  run, each with that message.
+- A filter whose gain is not finite loses its own list, and the frame keeps
+  the others; the frame is skipped only when no list is left.
+- `prepare_batch` stops on a metadata key that is neither a schema field
+  nor one bandaid knows, and ignores keys that start with an underscore.
+  The form's four keys are all schema fields.
+- A frame skipped for having no usable star, or because the writer rejected
+  its file, keeps its measured numbers in its QA row (PR #200);
+  `make_bandaid_processor` builds its write-time skip row the same way now.
+  The QA columns and `FrameResult.schema_version` (2) are unchanged, so the
+  tester-report schema and the worker are untouched.
+- The GAVO fallback of the Gaia query is bounded by a polygon and tried up
+  to three times (PR #205); same host, so nothing new for the browser to
+  reach.
+- The schema package needs pydantic >= 2.11.
+
+Before that the pin was 3ff5ac9 (2026-11-30, bandaid PR #199 after PR #198, 25
 commits past 1cf212a; closes bandaid #184). It lets the Seestar's static
 list of always-overwritten pixels be built from frames given one at a time,
 which is what the dashboard needed: `prepare_batch(...,
@@ -789,9 +825,11 @@ pixi run build-dash     # voici build --contents content --output-dir dist-dash
 pixi run serve-dash     # http.server on :8010, serving dist-dash/
 ```
 
-**Software provenance in the output names.** The starlist schema has no
-field yet for the software that produced a starlist. Until it does, the two
-SHAs that determine a starlist's numbers ride in the file names: every
+**Software provenance in the output names.** Starlist schema 1.0.0 has a
+`photometry_software` field, but bandaid fills it with its own version only
+(`["bandaid <version>"]`) and overwrites anything a caller passes, so it
+cannot name the browser-photom commit. The two
+SHAs that determine a starlist's numbers therefore still ride in the file names: every
 `.star` is `<frame stem>.<tag>.star` and the download is
 `<run>-starlists.<tag>.zip`, where `<tag>` is
 `bandaid-<sha>.browser-photom-<sha>` (`photom_dashboard.provenance_tag`,
@@ -810,9 +848,9 @@ cannot pass for the committed one; untracked files (the fetched clones)
 do not count. Without the module — the host test environment, or a build
 that skipped the task — the names say `unknown` rather than the kernel
 failing in its one output path. The watch notebook writes through the same
-`make_bandaid_processor`, so its starlists carry the stamp too. When the
-schema grows a software-version field, the tag's two SHAs are what should
-move into it.
+`make_bandaid_processor`, so its starlists carry the stamp too. If bandaid
+comes to let a caller add an entry to `photometry_software`, the
+browser-photom SHA is what should move into it.
 
 Entry point: `http://localhost:8010/voici/render/photometry_dashboard.html`.
 Voici's generated index page also lists the other notebooks under `content/`

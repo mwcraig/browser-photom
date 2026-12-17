@@ -2587,8 +2587,10 @@ What changed here:
   the QA columns are the same, so the tester-report schema and the worker
   are not touched.
 - The row sent when a rewrite after star flagging leaves no usable star is
-  still the blank skipped record; bandaid's batch run has no counterpart to
-  copy, and the case is a guard.
+  still the blank skipped record. bandaid never re-flags a frame it has
+  written, so it has no line to copy; its other skips of a measured frame
+  do keep the numbers. Left as it was on purpose: the case is a guard, and
+  the frame's earlier row was built before the flags changed.
 - Comments and docs that said the schema has no field for the software: it
   has `photometry_software` now, which bandaid fills with
   `["bandaid <version>"]` and a caller cannot add to, so the two SHAs stay

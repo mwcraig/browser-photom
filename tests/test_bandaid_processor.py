@@ -175,9 +175,9 @@ CFA_FAILURE = (
 )
 
 
-def cooldown_line(wait, took=68, hint="drop the folder again to retry now"):
+def cooldown_line(wait, took=68):
     return (f"Gaia failed after {took} s; not retrying batch prep for {wait} s"
-            + (f" ({hint})" if hint else "") + ".")
+            " (drop the folder or files again to retry now).")
 
 
 @pytest.fixture
@@ -206,10 +206,9 @@ def build(fake, tmp_path):
         clock = Clock()
         fake.clock = clock
         qa = []
-        kw.setdefault("retry_hint", "drop the folder again to retry now")
         proc = make_bandaid_processor(
             {} if user_meta is None else user_meta, tmp_path,
-            log=lines.append, cnn=object(), provenance="tag", clock=clock,
+            log=lines.append, provenance="tag", clock=clock,
             on_qa=lambda *a: qa.append(a), **kw,
         )
         return proc, lines, clock, qa
@@ -293,7 +292,7 @@ def test_a_failing_log_callback_does_not_break_bandaid(fake, tmp_path):
     def broken(_message):
         raise RuntimeError("view is gone")
 
-    make_bandaid_processor({}, tmp_path, log=broken, cnn=object(), provenance="t")
+    make_bandaid_processor({}, tmp_path, log=broken, provenance="t")
     logging.getLogger("bandaid").warning("still fine")  # must not raise
 
 
@@ -507,17 +506,6 @@ def test_a_non_gaia_failure_after_a_gaia_retry_leaves_the_backoff_step_alone(bui
     assert proc("c.fit", "c.fit") == GAIA_REASON
     assert fake.prep_calls == ["a.fit", "b.fit", "c.fit"]
     assert lines[-1] == cooldown_line(2 * GAIA_RETRY_FIRST_S)
-
-
-def test_the_retry_hint_is_the_callers_and_optional(build, fake):
-    proc, lines, _clock, _qa = build(retry_hint="re-run this cell to retry now")
-    fake.prep_outcomes = [gaia_failure()]
-    proc("a.fit", "a.fit")
-    assert lines[-1] == cooldown_line(GAIA_RETRY_FIRST_S, hint="re-run this cell to retry now")
-    proc, lines, _clock, _qa = build(retry_hint=None)
-    fake.prep_outcomes = [gaia_failure()]
-    proc("a.fit", "a.fit")
-    assert lines[-1] == cooldown_line(GAIA_RETRY_FIRST_S, hint=None)
 
 
 def test_a_new_drop_after_a_successful_retry_starts_again_at_the_first_step(build, fake):

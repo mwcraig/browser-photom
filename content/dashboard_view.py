@@ -816,7 +816,6 @@ class DashboardView:
                 log=self.log,
                 on_qa=self._on_qa,
                 on_result=self._on_result,
-                retry_hint="drop the folder or files again to retry now",
                 incremental_star_flags=INCREMENTAL_STAR_FLAGS,
                 on_reflag=self._on_reflag,
             )

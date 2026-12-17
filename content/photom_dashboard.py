@@ -1,14 +1,11 @@
 """Kernel-side logic for the drag-and-drop photometry dashboard.
 
-An earlier developer notebook (since removed) polled the JupyterLite contents
-drive for files the file browser uploaded there. This module uses a widget
-comm instead: the browser enumerates a dropped folder itself and streams each
-image into the kernel's own MEMFS at `/tmp`, so an image never touches the
-contents drive. That removes the two slowest things about the drive-polling
-path — the IndexedDB write on upload, and the "keep the dropped folder closed
-in the file browser" rule (an open listing re-polls the drive, 6.5 vs 3.4 s/frame; see
-`docs/speedup-plan-2026-08.md` §1 rule b). Only the `.star` starlists still go
-to the drive, in `results/`.
+The browser enumerates a dropped folder itself and streams each image over a
+widget comm into the kernel's own MEMFS at `/tmp`, so an image never touches
+the JupyterLite contents drive: no IndexedDB write on upload, and no
+file-browser listing re-polling the drive (6.5 vs 3.4 s/frame;
+`docs/speedup-plan-2026-08.md` §1 rule b). Only the `.star` starlists go to
+the drive, in `results/`.
 
 The kernel only receives comm messages while it is idle, so there is no loop
 here: everything happens inside `PhotometryDashboard.handle_message`.
@@ -64,8 +61,8 @@ CHUNK_BYTES = 1 << 20
 
 # How much slower a run goes while its tab is hidden: Chrome throttles a
 # background tab's main thread, and every widget-comm message passes through
-# it. Measured ~7x with an earlier developer notebook (since removed;
-# `docs/speedup-plan-2026-08.md` §1 rule a); the dashboard's own slowdown
+# it. Measured ~7x before the dashboard existed
+# (`docs/speedup-plan-2026-08.md` §1 rule a); the dashboard's own slowdown
 # has not been re-measured, which is why this is the one place the number
 # lives. `DropZone.slowdown_factor` defaults to it and
 # `PhotometryDashboard.attach()` pushes it to the front end, so the JS
@@ -1304,9 +1301,9 @@ def _route_bandaid_warnings(log):
 
 
 def make_bandaid_processor(
-    user_meta, results_dir="results", *, log=print, cnn=None,
+    user_meta, results_dir="results", *, log=print,
     on_result=None, on_qa=None, provenance=None, clock=time.monotonic,
-    retry_hint=None, incremental_star_flags=False, on_reflag=None,
+    incremental_star_flags=False, on_reflag=None,
 ):
     """Build the real `process_frame(path, name)` used in the browser.
 
@@ -1338,8 +1335,7 @@ def make_bandaid_processor(
     the directory to write into, re-read on every frame -- that is how the
     dashboard points frames at the current run's directory (which the kernel
     creates per manifest) through a processor that is only built once per
-    session. `cnn` is an already-loaded Ballet centroider to reuse (the tests
-    pass a stand-in); by default the weights are loaded here. `log` defaults
+    session. `log` defaults
     to `print`; the dashboard passes its own log. `on_result(name, by_filter,
     prep)` is called
     after each measured frame's `.star` file is written, with the per-filter
@@ -1377,10 +1373,8 @@ def make_bandaid_processor(
     `GAIA_RETRY_MAX_S`, are skipped without calling bandaid. Any other prep
     failure is retried on the next frame and leaves the cooldown step as it
     is. `clock` is the monotonic clock the prep attempt and the cooldown are
-    measured on, injectable for tests. `retry_hint`, if given, is appended in
-    parentheses to the log line that announces a cooldown: how the caller's
-    user gets an immediate retry (the dashboard's is a new folder drop, which
-    calls `reset()`).
+    measured on, injectable for tests. The log line that announces a cooldown
+    ends by saying how to retry at once: a new drop, which calls `reset()`.
 
     `incremental_star_flags=True` asks bandaid to build an instrument's
     per-batch star-flag list as the frames arrive (for the Seestar, the
@@ -1431,10 +1425,9 @@ def make_bandaid_processor(
     # session there; a rebuild re-targets the handler instead of adding one.
     log_handler = _route_bandaid_warnings(log)
 
-    if cnn is None:
-        from ballet_sgemm import load_cnn
+    from ballet_sgemm import load_cnn
 
-        cnn = load_cnn(log=log)
+    cnn = load_cnn(log=log)
 
     # The default config: bandaid's measured-versus-modelled position policy
     # (`CentroidConfig.model_faint_positions`, on by default since bandaid
@@ -1540,8 +1533,7 @@ def make_bandaid_processor(
                 f"(flagged stars in them {was} -> {now}).")
 
     def process_frame(path, name):
-        # `path` is already the MEMFS copy -- there is nothing to copy off
-        # the contents drive first.
+        # `path` is already the MEMFS copy.
         started = time.monotonic()
         if batch["prep"] is None:
             if batch["gaia_until"] is not None:
@@ -1596,9 +1588,8 @@ def make_bandaid_processor(
                     wait = (GAIA_RETRY_FIRST_S if batch["gaia_wait"] is None
                             else min(2 * batch["gaia_wait"], GAIA_RETRY_MAX_S))
                     batch.update(gaia_wait=wait, gaia_until=now + wait, gaia_at=now)
-                    hint = f" ({retry_hint})" if retry_hint else ""
                     log(f"Gaia failed after {took:.0f} s; not retrying batch prep "
-                        f"for {wait} s{hint}.")
+                        f"for {wait} s (drop the folder or files again to retry now).")
                 # Unchanged for every cause: feedback reports and the view's
                 # "[skip]" line show the "batch prep failed: " prefix.
                 return f"batch prep failed: {exc}"

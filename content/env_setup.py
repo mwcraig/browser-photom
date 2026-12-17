@@ -1,10 +1,7 @@
-"""The environment knobs the in-browser bandaid pipeline needs.
-
-These five fixes -- a warnings filter, a keyring backend, a
-negative-import-cache loop, the pyodide_http patch, and the IERS settings --
-were once copied between a developer notebook (since removed) and
-`photom_dashboard.make_bandaid_processor`; this module is their one home.
-Import and call `configure()` once, before the bandaid imports.
+"""The environment knobs the in-browser bandaid pipeline needs: a warnings
+filter, a keyring backend, a negative-import-cache loop, the pyodide_http
+patch, and the IERS settings. Call `configure()` once, before the bandaid
+imports.
 """
 
 from __future__ import annotations

@@ -8,7 +8,7 @@ The dashboard therefore stamps the two SHAs that matter
 Neither SHA is knowable from inside the kernel: bandaid has no tags, so its
 hatch-vcs version string is not a reliable carrier, and browser-photom is
 not a package at all. So the ``build-info`` pixi task runs this on the host,
-after ``fetch-bandaid`` and before ``build``/``build-dash``, and the
+after ``fetch-bandaid`` and before ``build-dash``, and the
 generated module is copied into the kernel with the rest of content/. It is
 gitignored: it describes a build, not the source.
 

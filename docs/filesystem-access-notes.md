@@ -4,6 +4,10 @@ Removed 2026-07-27 in favor of `scripts/local_helper.py` (localhost HTTP file
 serving). This note records what the exploration taught us, since the code is
 gone from the working tree (see git history at the removal commit).
 
+> **Note (2026-12-17):** the local helper that replaced it (`scripts/local_helper.py`,
+> `content/helper.py`) and the notebooks that used it have since been removed too; the
+> last commit that has them is 36972bc.
+
 ## What was tried
 
 The `jupyterlab-filesystem-access` extension (conda-forge dep in `pixi.toml`,

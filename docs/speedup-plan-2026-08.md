@@ -5,6 +5,10 @@
 > the measured-versus-modelled position policy (bandaid PR #147); see bandaid's
 > `docs/measured_vs_modelled_positions.md`. The text below is kept as the
 > historical record.
+>
+> **Note (2026-12-17):** `watch_photometry.ipynb`, the notebook measured here, has
+> been removed from the repository; the last commit that has it is 36972bc. The ~7×
+> hidden-tab figure in §1 is still the source of the dashboard's `SLOWDOWN_FACTOR`.
 
 Self-contained handoff doc: everything measured so far about `watch_photometry.ipynb`
 performance, plus the plan for the next optimization. `PROGRESS.md` covers the arc

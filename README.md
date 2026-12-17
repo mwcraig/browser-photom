@@ -42,8 +42,6 @@ Docs:
   protocol, build and environment, known limits, and tests.
 - [docs/development.md](docs/development.md): running the tests and a
   file-by-file map of the repo.
-- [docs/notebooks.md](docs/notebooks.md): the developer notebooks in the
-  JupyterLite site (local helper, watch notebooks, astroquery).
 - [docs/feedback-deploy.md](docs/feedback-deploy.md): deploying the opt-in
   tester-report worker.
 - [docs/speedup-plan-2026-08.md](docs/speedup-plan-2026-08.md): performance

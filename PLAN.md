@@ -3,6 +3,10 @@
 > **Superseded in part (2026-07-27):** the filesystem-access approach of item 2 and the
 > standalone CORS proxy of item 3 were replaced by `scripts/local_helper.py`; see
 > PROGRESS.md and `docs/filesystem-access-notes.md`. Historical document, kept as written.
+>
+> **Removed (2026-12-17):** the lab site, its `pixi run build`/`serve` tasks, astrowidgets,
+> the developer notebooks, the local helper and `docs/notebooks.md` named below are no longer
+> in the repository; the last commit that has them is 36972bc.
 
 Next steps for browser-photom (written 2026-07-19, pre-context-clear). Current state: working
 JupyterLite + xeus-python site with astrowidgets (bqplot backend) from astropy/astrowidgets main;

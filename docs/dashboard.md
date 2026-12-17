@@ -8,30 +8,25 @@ problem — mounting a real disk folder instead of uploading).
 
 ## 1. What this is, and why
 
-`watch_photometry.ipynb` is the existing developer/debug notebook: open it in
-JupyterLab, run every cell in order, drag a folder onto the file browser's
-`incoming/` panel, and a `while True` loop polls for new files once a second. It
-keeps that developer/watch workflow, but is not untouched by this work: its
-heavy pieces now import the same modules the dashboard uses
-(`ballet_sgemm.py`, and `env_setup.py` for the environment knobs) instead of
-carrying inline copies that could drift, and its watch cell builds its
-processor from the dashboard's `make_bandaid_processor`, so the two front
-ends call bandaid through one function. It no longer imports
-`fast_centroid.py`, which has been deleted along with its validation cell:
-centroid selection now happens inside bandaid (§2).
+Before the dashboard, the pipeline ran from a developer notebook in a
+JupyterLite lab site: run every cell in order, drag a folder onto the file
+browser, and a `while True` loop polled for new files once a second. That
+notebook and the lab site have since been removed from the repository (see the
+git history); the modules it shared with the dashboard (`ballet_sgemm.py`,
+`env_setup.py`, `make_bandaid_processor`) remain.
 
 The dashboard (`content/photometry_dashboard.ipynb`, rendered through Voici) is a
-second, non-Jupyter front end for the same pipeline: instructions, a metadata form,
+non-Jupyter front end for the pipeline: instructions, a metadata form,
 a folder drop zone, a live progress view, and a button that downloads a zip of the
 `.star` starlists. No code cells are visible; a non-Jupyter user drives the whole
 run from widgets.
 
-The reason to build it is performance, not just presentation. In the notebook path,
-a dropped file lands in the JupyterLite contents drive (IndexedDB) via the file
-browser's own upload handling, and the kernel then has to read it back out —
+The reason to build it is performance, not just presentation. In the old notebook
+path, a dropped file landed in the JupyterLite contents drive (IndexedDB) via the file
+browser's own upload handling, and the kernel then had to read it back out —
 every contents-drive syscall is a ~10 ms round trip brokered on the browser's main
 thread (`docs/speedup-plan-2026-08.md` §1, §3). Both of that document's confirmed
-operational rules exist only because of this broker: keep the tab *visible* (a
+operational rules existed because of this broker: keep the tab *visible* (a
 hidden tab is ~7× slower — Chrome throttles background main threads), and keep the
 dropped folder *closed* in the file browser (an open listing re-polls the drive:
 6.5 vs 3.4 s/frame).
@@ -41,11 +36,10 @@ streams each file's bytes over the widget comm straight into the kernel's own ME
 at `/tmp` (`content/photom_dashboard.py`'s module docstring;
 `photom_dashboard.ChunkAssembler`). An image never touches the contents drive. That
 means **the closed-file-browser rule stops applying entirely** — there is no
-uploaded image folder to leave open, and a Voici page has no file browser at all;
-in the JupyterLab dev site the one listing still worth keeping closed is `results/`,
-which grows by one small `.star` per frame — and it suggests a further speedup that has not
+uploaded image folder to leave open, and a Voici page has no file browser at all —
+and it suggests a further speedup that has not
 yet been measured (no contents-drive I/O at all during upload, versus the
-IndexedDB-write-then-read-back the notebook path pays for every frame). The
+IndexedDB-write-then-read-back the old notebook path paid for every frame). The
 visible-tab rule is unaffected and still applies: it is about main-thread
 throttling in general, not about the contents drive specifically. Only the `.star`
 outputs still go through the drive, in `results/`, one subfolder per run named
@@ -76,11 +70,8 @@ so the page renders and the form is usable before
 the ~39 MB Ballet CNN weights download starts. `make_bandaid_processor` builds the
 real bandaid pipeline (`prepare_batch`, then bandaid's own per-frame step
 `process_frame`, then `write_starlist_set`) with bandaid's default
-`PhotometryConfig`; it is the one place this repo calls bandaid, since
-`watch_photometry.ipynb` builds its processor from it too (passing `on_prep`
-to fix its target star and restart its stage timer at the prep/frame
-boundary, `on_result` to receive each frame's tables, and its own pre-loaded
-`cnn`), so the pin in `pixi.toml` has one call to move with it. Since bandaid
+`PhotometryConfig`; it is the one place this repo calls bandaid, so the pin
+in `pixi.toml` has one call to move with it. Since bandaid
 d6ba44a (PR #159) `process_frame` is the same function bandaid's
 `process_batch` loops over: it runs the consistency check, alignment,
 photometry and the no-usable-stars check, and returns a `FrameResult` whose
@@ -276,9 +267,8 @@ caller's part:
   report with a header and no rows.
 - Each bandaid call counts toward the 20 frames, so a frame must never be
   passed to the processor twice between resets. The dashboard cannot (the
-  assembler refuses a second upload of a name). The watch notebook's retry
-  loop can, so the notebook leaves the option off and still runs the exact
-  test only.
+  assembler refuses a second upload of a name). A caller that retries a
+  frame should leave the option off, which runs the exact test only.
 
 Measured in headless Chrome on the built page (PROGRESS has the method):
 about 75 ms (13 %) more per frame for frames 2 to 19, about 0.27 s more on
@@ -400,13 +390,11 @@ s; not retrying batch prep for 60 s (drop the folder again to retry now).`
 when a cooldown starts and `Retrying batch prep (60 s Gaia cooldown over).`
 when it is lifted. The parenthetical is the caller's `retry_hint=`: the
 dashboard's says to drop the folder again, because a new drop calls
-`reset()`, which clears the cooldown; the watch notebook builds its
-processor once and never calls `reset()`, so its hint says to re-run the
-cell, which builds a new processor. In a folder drop a skipped frame costs
+`reset()`, which clears the cooldown. In a folder drop a skipped frame costs
 only its upload (tens of ms), so the cooldown outlasts the rest of the drop:
 a drop makes at most one slow attempt, the rest of its frames are skipped,
-and the doubling only matters for frames that keep arriving (the watch
-notebook). The clock is `time.monotonic` unless the `clock=` argument
+and the doubling only matters for frames that keep arriving after the
+cooldown has passed. The clock is `time.monotonic` unless the `clock=` argument
 replaces it (the tests do).
 
 bandaid's own warnings reach the log panel. bandaid puts a `NullHandler` on
@@ -469,10 +457,10 @@ absent in the wasm kernel (a comment in `dropzone.py` says so).
 ## 3. The message protocol
 
 The kernel only receives comm messages while it is idle — xeus-python delivers
-`msg:custom` between cells/handlers, not during one — so `watch()`'s `while True: …
-time.sleep()` cannot survive in this design (`photom_dashboard.py`'s module docstring; the same
-constraint is spelled out again, independently, in `content/spike_comm.ipynb`
-cell-2's comment). The setup cell displays widgets and returns immediately;
+`msg:custom` between cells/handlers, not during one — so a polling `while True: …
+time.sleep()` loop like the old developer notebook's cannot survive in this design
+(`photom_dashboard.py`'s module docstring; the §8 measurement notebook ran into the
+same constraint independently). The setup cell displays widgets and returns immediately;
 everything happens inside `PhotometryDashboard.handle_message`.
 
 | message | direction | payload | buffers | purpose |
@@ -801,8 +789,9 @@ Voici lives in its own pixi feature (`[feature.dash]`), not the default
 environment, because of a version conflict: `voici 0.10.0` depends on
 `voici-core`, which pins `jupyterlite-core >=0.7.0,<0.8.0`, while the default
 environment's unconstrained solve resolves `jupyterlite-core 0.8.1`. Putting
-`voici` in `[dependencies]` would silently downgrade the JupyterLab dev site that
-`pixi run build`/`pixi run serve` produce (the comment above `[feature.dash]`
+`voici` in `[dependencies]` would have silently downgraded the JupyterLab lab site
+the default environment used to build (since removed); the split is kept so the
+default environment's solve does not change (the comment above `[feature.dash]`
 in `pixi.toml` records this). Verified by
 resolving both environments (`pixi list`):
 
@@ -856,15 +845,13 @@ kernel with the rest of `content/`. A checkout with tracked changes gets a
 cannot pass for the committed one; untracked files (the fetched clones)
 do not count. Without the module — the host test environment, or a build
 that skipped the task — the names say `unknown` rather than the kernel
-failing in its one output path. The watch notebook writes through the same
-`make_bandaid_processor`, so its starlists carry the stamp too. If bandaid
-comes to let a caller add an entry to `photometry_software`, the
-browser-photom SHA is what should move into it.
+failing in its one output path. If bandaid comes to let a caller add an
+entry to `photometry_software`, the browser-photom SHA is what should move
+into it.
 
 Entry point: `http://localhost:8010/voici/render/photometry_dashboard.html`.
-Voici's generated index page also lists the other notebooks under `content/`
-(`watch_photometry.ipynb`, `demo.ipynb`, `spike_comm.ipynb`, etc.), rendered the
-same way, since `build-dash` points at the whole `content/` directory.
+Voici's generated index page lists every notebook under `content/`, since
+`build-dash` points at the whole directory; the dashboard is now the only one.
 
 **GitHub Pages.** `.github/workflows/pages.yml` runs `pixi run -e dash
 build-dash` on `ubuntu-latest` (`pixi.toml` lists `linux-64` alongside
@@ -885,15 +872,19 @@ treats a bare directory positional as a glob pattern matching the directory
 itself, not the files under it — an unquoted glob would silently collect zero
 tests.
 
-## 8. The spike: `content/spike_comm.ipynb`
+## 8. The spike: `content/spike_comm.ipynb` (removed)
 
-A standalone measurement notebook, unrelated to the dashboard's own widgets except
-in spirit — it defines its own minimal anywidget (`CommSpike`) and its own tiny
+`content/spike_comm.ipynb` has been removed from the repository; 36972bc is the
+last commit that has it (see the git history). This section is kept as the
+record of what it measured, which is the evidence for `CHUNK_BYTES`.
+
+It was a standalone measurement notebook, unrelated to the dashboard's own widgets except
+in spirit — it defined its own minimal anywidget (`CommSpike`) and its own tiny
 wire protocol (`down`/`down_arrived`/`down_done` for kernel→JS, `up_request`/`up`
 for JS→kernel)
-so it keeps working as a throughput probe even if the real dashboard's widgets
-change shape. It answers one question the dashboard's chunking design leans on but
-has never measured: how fast is a binary comm buffer in this kernel (xeus-python,
+so it kept working as a throughput probe even if the real dashboard's widgets
+changed shape. It answered one question the dashboard's chunking design leans on:
+how fast is a binary comm buffer in this kernel (xeus-python,
 wasm, under Voici), and does a 4 MiB buffer even survive the round trip intact —
 and it must be run in a browser; a native kernel's numbers are meaningless here,
 since the whole point is the wasm serialization path. `ok` on each receiver now
@@ -911,7 +902,7 @@ view render (a cold-cache load loses that race, wedging the whole
 one-in-flight queue at "(no reply yet)"; that is what sank the 2026-08-22
 attempt).
 
-It round-trips five sizes (64 KiB, 256 KiB, 1 MiB, 4 MiB, and 4,150,000 bytes — a
+It round-tripped five sizes (64 KiB, 256 KiB, 1 MiB, 4 MiB, and 4,150,000 bytes — a
 real Seestar frame's on-disk size) in both directions, and its final code cell
 computes a verdict from the ratio of per-byte cost at 1 MiB vs 4 MiB: below 1.2×,
 1 MiB chunking is already close to free and `CHUNK_BYTES` should stay; above that,
@@ -977,16 +968,16 @@ chunking protocol itself. The 2026-08-11 run rules this out.
 
 ## 9. Known limits and open questions
 
-- **No resume across a page reload.** This is a real regression relative to the
-  notebook path, whose queue lives in the IndexedDB-backed contents drive and
-  survives a reload. Accepted deliberately: the only fallback that would restore
+- **No resume across a page reload.** This was a real regression relative to the
+  old notebook path, whose queue lived in the IndexedDB-backed contents drive and
+  survived a reload. Accepted deliberately: the only fallback that would restore
   resumability is persisting incoming bytes to the drive before photometering
   them, which reintroduces exactly the contents-drive I/O this design exists to
   remove.
 - **The 2880-byte partial-upload heuristic and `MAX_RETRIES` retry logic are
-  gone.** They existed in `watch_photometry.ipynb`'s polling loop to guess whether
+  gone.** They existed in the old developer notebook's polling loop to guess whether
   a file mid-upload was complete (`size % 2880 == 0`, up to 5 retries on read
-  failure) — necessary there because the watch loop only sees files after they
+  failure) — necessary there because a polling loop only sees files after they
   land on the drive, with no signal for "still writing." The dashboard doesn't
   need the guess: JS knows exactly when `file.slice()`/`arrayBuffer()` has read
   the whole file, and `nchunks` tells the kernel when a file is complete.
@@ -1011,15 +1002,15 @@ chunking protocol itself. The 2026-08-11 run rules this out.
   no early nudge; the dialog, the run-panel notice, the title and the on-return
   banner still cover it. The pointer-exit toast relies on a document-level
   `mouseout` with a null `relatedTarget`, which MDN does not document as a
-  viewport-exit signal: it may miss in some browsers, and in the JupyterLab dev
-  site cross-origin iframes can trigger it falsely — at most once per run, since
-  it never fires twice. "Hidden" is the browser's `visibilityState`, not what the
+  viewport-exit signal: it may miss in some browsers, and inside a page with
+  cross-origin iframes (such as JupyterLab) it can trigger falsely — at most once
+  per run, since it never fires twice. "Hidden" is the browser's `visibilityState`, not what the
   user can see: Chrome's occlusion tracking on macOS and Windows reports a
   window that other windows cover completely as hidden, and throttles it
   (confirmed by hand on 2026-10-10), while a tab in its own, partly visible
   window stays visible — which is why the copy says to drag the tab into its
   own window and keep part of that window uncovered. The ~7× figure was measured on
-  the notebook path (`docs/speedup-plan-2026-08.md`) and has not been
+  the old notebook path (`docs/speedup-plan-2026-08.md`) and has not been
   re-measured for the dashboard; it lives in one constant for when it is. The
   banner's frame count is approximate (§3). And throttling stretches timers too:
   the `KERNEL_TIMEOUT_MS` watchdog (§3) and the toast's 15 s auto-dismiss fire
@@ -1031,14 +1022,14 @@ chunking protocol itself. The 2026-08-11 run rules this out.
   the same way under Voici as under plain JupyterLab — the page rendered, the drop
   zone armed and streamed a folder over the comm, and the pipeline ran through
   batch prep (194/388 stars on-frame, matching the native measurement in
-  `docs/speedup-plan-2026-08.md` §3 exactly). Of the two things that run did
-  not settle, one is still open:
-  - **Comm throughput (still open).** `content/spike_comm.ipynb`'s 2026-08-11 per-size timings
-    are invalidated by a stale `dist/` (§8) — every round trip landed in the same
-    ~50 ms window regardless of buffer size, an artifact of a pre-pacing build
-    rather than a real measurement. `CHUNK_BYTES` stays at 1 MiB because nothing
-    argues for moving it, not because 1 MiB was shown optimal; a clean rerun
-    (rebuild first) is still needed.
+  `docs/speedup-plan-2026-08.md` §3 exactly). The two things that run did not
+  settle have both been measured since:
+  - **Comm throughput (settled 2026-08-22).** The spike notebook's 2026-08-11
+    per-size timings were invalidated by a stale build (§8) — every round trip
+    landed in the same ~50 ms window regardless of buffer size, an artifact of a
+    pre-pacing build rather than a real measurement. The clean rerun of
+    2026-08-22 (§8) shows comm cost is fixed per-message overhead and noise
+    beside photometry, so `CHUNK_BYTES` stays at 1 MiB.
   - **Per-frame time, end to end (now measured)** — the whole performance premise of §1. The
     2026-08-11 run couldn't answer this either: at the time, the dashboard only
     logged skips, so successful frames left no trace but an advancing counter.

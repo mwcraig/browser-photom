@@ -2612,8 +2612,15 @@ What changed here:
   report's own note about an observer code it cannot take (1 to 10 letters
   or digits) now shows only for a code the form accepted, which the form's
   stricter rule makes unreachable; it stays as a guard. This was added
-  after the LS Psc runs below, whose form values pass both rules; the
-  browser build was not made again for it.
+  after the LS Psc runs below, whose form values pass both rules. A
+  browser build at 0af8bf6 (headless Chrome, feedback URL unset) was made
+  for the schema call: a blank form never calls the schema, so the page
+  reaches the form in the same time as with the copied rules (5.5 to 5.9 s
+  over two runs each), and the first value typed pays the import of
+  pydantic and the schema package, 0.55 s (two runs). A one-letter code, a
+  code with a digit, "aß", "ſt" and elevations 9000.1 and -501 kept the
+  drop zone off; "wcr" and "WCR" with 300.0 turned it on, and the first 5
+  LS Psc frames were all photometered and written.
 
 Tests: `pixi run test` 653 passed (26 new: 1 for the write-time skip row,
 25 for the form rules), `pixi run test-js` 110 passed, worker tests 81

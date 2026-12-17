@@ -2574,8 +2574,10 @@ What changed here:
   `./aavso-public-utils-src/schemas/starlist`; `.gitignore` covers the new
   clone. No other requirement of bandaid moved. The schema package now
   wants pydantic >= 2.11; the browser environment solved to pydantic 2.14.2
-  with pydantic-core 2.50.2 from emscripten-forge, so `environment.yml`
-  leaves pydantic unpinned as before. The build made
+  with pydantic-core 2.50.2 from emscripten-forge. `environment.yml` now
+  asks for `pydantic>=2.11`, because the pip block installs the package
+  without its requirements and so does not carry that floor into the
+  solve. The build made
   `aavso_starlist_schema-1.0.0rc1` and `bandaid-0.1.dev1046+g702c844fb`.
 - `make_bandaid_processor`: when the writer rejects a frame's file
   (`StarListValidationError`), the QA row keeps the frame's measured

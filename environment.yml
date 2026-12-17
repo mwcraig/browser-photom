@@ -22,9 +22,10 @@ dependencies:
   - photutils>=3.1.1
   - scikit-image
   # pure-Python noarch; pydantic pins an exact pydantic-core, which must
-  # intersect emscripten-forge's builds — pin pydantic down a version if the
-  # solve fails
-  - pydantic
+  # intersect emscripten-forge's builds. The starlist schema package needs
+  # 2.11 or later, and the pip block below does not carry that into the
+  # solve, so if the solve fails pin down no further than 2.11.
+  - pydantic>=2.11
   - python-dateutil
   - ipywidgets>=8
   # noarch on conda-forge, as are all three of its deps, so it belongs here

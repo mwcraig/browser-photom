@@ -2690,15 +2690,20 @@ Removed:
   out of `build-dash`'s `depends-on`).
 - From `environment.yml`: the `./astrowidgets-src` clone and the packages
   only astrowidgets needed (`ipyevents`, `bqplot`, `bqplot-gl`,
-  `bqplot-image-gl`, `astro-image-display-api`).
+  `bqplot-image-gl`, `astro-image-display-api`), and the `matplotlib` and
+  `pillow` lines, which were there only for the deleted notebooks and
+  astrowidgets. Nothing on the dashboard's path imports either (twirl
+  0.5.2, unpacked from the build, imports neither; a desktop bandaid run
+  on 3 LS Psc frames with both blocked gave identical starlists). Both
+  still reach the kernel as requirements of scikit-image: the new build
+  has `matplotlib-base` 3.11.2 and `pillow` 13.0.0, and only the thin
+  `matplotlib` wrapper package is gone.
 - The `on_prep` hook of `make_bandaid_processor` (only the watch notebook
   passed it).
 - The "Developer notebooks" link on `pages/index.html`.
 
 Kept on purpose:
 
-- `matplotlib` and `pillow` in `environment.yml` (nothing showed they were
-  notebook-only; twirl 0.5.2, unpacked from the build, imports neither).
 - `cnn=` and `log=print` on `make_bandaid_processor` (the tests use them).
 - pixi `[dependencies]` (`jupyterlite-core`, `jupyter_server`, `pip`) and
   the `[feature.dash]` split, so neither environment's solve changes; only
@@ -2723,12 +2728,13 @@ tests 81 passed: the same counts as before the change.
 Browser build (bandaid 3ff5ac9, feedback URL unset, built on the scratch
 drive): `voici/render/` holds only `photometry_dashboard.html`, `files/`
 only the dashboard's modules, 179 MB against 365 MB for the 2026-12-01
-build. The kernel lost 9 packages: astrowidgets, astro_image_display_api,
-bqplot, bqplot-gl, bqplot_image_gl, bqscales, ipyevents, traittypes and
-pandas (pandas came in only for bqplot; nothing in `content/`, bandaid,
-eloy or twirl imports it). Five LS Psc frames in headless Chrome: the
-form came up in 6 s with no Python error, 5/5 photometered, 0 skipped,
-median 0.8 s/frame. Against the native 3ff5ac9 reference the rows match
+build. The kernel went from 110 to 101 packages; 10 left: astrowidgets,
+astro_image_display_api, bqplot, bqplot-gl, bqplot_image_gl, bqscales,
+ipyevents, traittypes, matplotlib (the wrapper) and pandas (pandas came in
+only for bqplot; nothing in `content/`, bandaid, eloy or twirl imports
+it), and lazy-importer arrived. Five LS Psc frames in headless Chrome:
+the form came up with no Python error and no ImportError for matplotlib
+or PIL in the console, 5/5 photometered, 0 skipped, median 0.7 s/frame. Against the native 3ff5ac9 reference the rows match
 one for one in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max
 |dx|, |dy| 1.2e-4 px, tot_count max 2.1e-3 relative (a 5-frame run has
 no static replacement map, so small differences against the 155-frame

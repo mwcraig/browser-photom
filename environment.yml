@@ -14,8 +14,6 @@ dependencies:
   - astropy-base
   # pure-Python (noarch); bandaid's Gaia DR3 query goes through its VizieR client
   - astroquery
-  - matplotlib
-  - pillow
   # bandaid pipeline deps with emscripten-forge builds
   - scipy
   # bandaid's floor since 9baaf7c; only the renamed channel above has 3.1.1

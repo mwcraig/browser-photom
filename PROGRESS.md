@@ -2796,3 +2796,35 @@ a build of a08848e: same build size and package set, 5/5 photometered,
 byte-identical to those of the 6ff0bfe run above. `pixi run -e dash
 build-dash`, the task the Pages workflow runs, was also run end to end in
 a clean checkout of 8635869 with fresh clones, and built the same site.
+
+# browser-photom's version listed in each starlist's `photometry_software` (2026-12-18)
+
+Each `.star` now names this repo beside bandaid in the schema's
+`photometry_software` list. bandaid 702c844 sets that list to
+`["bandaid <version>"]` itself (`eloy_to_starlist`, overwriting any value
+a caller passes) and has no hook for adding an entry, so the dashboard adds
+its own after bandaid's writer has run: `add_software_entry` reads the file
+as JSON, appends the entry to every list in the set (once), validates the
+result with the schema package's `StarListSet`, and writes it back with
+`model_dump_json(indent=2)`, bandaid's own serialisation.
+`make_bandaid_processor` calls it after every first write and every
+rewrite once the star flags settle. The schema allows up to 100 entries
+of 1 to 63 characters each, with no pattern and no uniqueness rule.
+
+The entry is `browser-photom <version>`, where the version is the
+`pixi.toml` `version` (now 0.1.0) with the build's commit as a PEP 440 local
+label, the form bandaid's hatch-vcs version takes: a file from this repo at
+848936b says `["bandaid 0.1.dev1046+g702c844fb", "browser-photom
+0.1.0+g848936b"]`; a dirty checkout gives `+g<sha>.dirty`; without
+`build_info` the entry is `browser-photom unknown`.
+`scripts/write_build_info.py` now also writes `VERSION` from `pixi.toml`
+(`--pixi-toml`, default this repo's) and fails without one. The SHA tags in
+the file and zip names are unchanged.
+
+Checks: read back through the schema and written again, all 155 LS Psc
+files of the native 702c844 reference come back byte for byte; with the
+entry added, all 155 still validate and differ from the reference only in
+the added entry line of each list. Tests: `pixi run test` 664 passed (651
+before; 13 new), `pixi run test-js` 110 passed, worker tests 81 passed. The
+worker's report schema and the report viewer do not read
+`photometry_software`. No browser build or run was done for this change.

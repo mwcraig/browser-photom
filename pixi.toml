@@ -48,9 +48,10 @@ fetch-eloy = "(test -d eloy-src || git clone https://github.com/mwcraig/eloy elo
 # `pixi run test` runs this too and should not need the network every time.
 fetch-starlist-schema = { cmd = "(test -d aavso-public-utils-src || git clone https://github.com/AAVSO/public-utils aavso-public-utils-src) && (git -C aavso-public-utils-src show-ref --verify --quiet refs/tags/$SCHEMA_TAG || git -C aavso-public-utils-src fetch --tags) && git -C aavso-public-utils-src checkout $SCHEMA_TAG", env = { SCHEMA_TAG = "aavso-starlist-schema-v1.0.0rc1" } }
 # Writes content/build_info.py (gitignored) with the bandaid and browser-photom
-# SHAs this build embeds in every starlist's file name and in the zip name --
-# the starlist schema's `photometry_software` field is filled by bandaid with
-# its own version only, so it cannot name the browser-photom commit. After
+# SHAs this build embeds in every starlist's file name and in the zip name,
+# and the `version` above, which with the browser-photom SHA makes the
+# `browser-photom <version>` entry the dashboard adds beside bandaid's own in
+# each starlist's `photometry_software` field. After
 # fetch-bandaid so the SHA is the pinned checkout's, and before build-dash so
 # the module is copied into the kernel with the rest of content/.
 build-info = { cmd = "python scripts/write_build_info.py", depends-on = ["fetch-bandaid"] }

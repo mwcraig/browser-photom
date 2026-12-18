@@ -13,6 +13,7 @@ import types
 from pathlib import Path
 
 import pytest
+from aavso_starlist_schema import SCHEMA_VERSION, StarItem, StarList, StarListSet
 
 from photom_dashboard import (
     BANDAID_LOG_MAX_CHARS,
@@ -51,6 +52,20 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+BANDAID_ENTRY = "bandaid 0.1.dev1046+g702c844fb"
+
+
+def starlist_set_json(n_lists=1):
+    """A schema-valid `.star` document with bandaid's entry only, as
+    bandaid's own writer leaves it (`model_dump_json(indent=2)`)."""
+    star_list = StarList.from_examples().model_dump()
+    star_list["photometry_software"] = [BANDAID_ENTRY]
+    star_list["staritems"] = [StarItem.from_examples().model_dump()]
+    return StarListSet.model_validate(
+        {"schema_version": SCHEMA_VERSION, "star_lists": [star_list] * n_lists}
+    ).model_dump_json(indent=2)
 
 
 class Table(list):
@@ -115,6 +130,7 @@ class FakeBandaid(types.ModuleType):
         if self.write_error is not None and by_filter["L4"].flagged:
             raise self.write_error
         self.writes.append((str(dest), by_filter["L4"].flagged))
+        Path(dest).write_text(starlist_set_json())
 
     def reflag_stars(self, by_filter, prep):
         if len(self.frame_calls) >= self.build_at:
@@ -650,13 +666,6 @@ def test_star_flags_a_rewrite_with_no_usable_star_removes_the_file(fake, build, 
     proc, lines, _, _ = build(
         on_reflag=lambda *a: reflagged.append(a),
     )
-    real_write = fake.write_starlist_set
-
-    def write(by_filter, dest):
-        real_write(by_filter, dest)
-        Path(dest).write_text("star")
-
-    fake.write_starlist_set = write
     proc("/tmp/a.fit", "a.fit")
     proc("/tmp/b.fit", "b.fit")
     assert len(list(tmp_path.glob("*.star"))) == 2
@@ -682,3 +691,40 @@ def test_star_flags_a_failing_reflag_never_fails_the_frame(fake, build):
     proc, lines, _, _ = build()
     assert proc("/tmp/a.fit", "a.fit") is None
     assert any("left as first written (KeyError" in line for line in lines)
+
+
+# -- browser-photom's entry in photometry_software ----------------------------
+
+
+@pytest.fixture
+def build_info(monkeypatch, tmp_path):
+    (tmp_path / "build_info.py").write_text(
+        'BANDAID_SHA = "702c844"\nBROWSER_PHOTOM_SHA = "848936b"\nVERSION = "0.1.0"\n'
+    )
+    monkeypatch.delitem(sys.modules, "build_info", raising=False)
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+
+def software_lists(path):
+    return [sl.photometry_software
+            for sl in StarListSet.model_validate_json(Path(path).read_text()).star_lists]
+
+
+def test_a_written_starlist_names_bandaid_and_browser_photom(fake, build, tmp_path, build_info):
+    proc, _, _, _ = build()
+    assert proc("/tmp/a.fit", "a.fit") is None
+    [star] = tmp_path.glob("*.star")
+    assert software_lists(star) == [[BANDAID_ENTRY, "browser-photom 0.1.0+g848936b"]]
+
+
+def test_a_rewritten_starlist_names_browser_photom_once(fake, build, tmp_path, build_info):
+    proc, _, _, _ = build()
+    for name in ("a", "b", "c"):
+        assert proc(f"/tmp/{name}.fit", f"{name}.fit") is None
+    # The third frame settles the flags and all three are written again.
+    assert [flagged for _, flagged in fake.writes] == [False] * 3 + [True] * 3
+    stars = sorted(tmp_path.glob("*.star"))
+    assert len(stars) == 3
+    for star in stars:
+        assert software_lists(star) == [[BANDAID_ENTRY, "browser-photom 0.1.0+g848936b"]]
+

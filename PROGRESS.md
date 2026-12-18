@@ -2827,4 +2827,18 @@ entry added, all 155 still validate and differ from the reference only in
 the added entry line of each list. Tests: `pixi run test` 664 passed (651
 before; 13 new), `pixi run test-js` 110 passed, worker tests 81 passed. The
 worker's report schema and the report viewer do not read
-`photometry_software`. No browser build or run was done for this change.
+`photometry_software`.
+
+Browser check (2026-12-18), on a build of c78a19e made with
+`BROWSER_PHOTOM_FEEDBACK_URL` unset: the 155 LS Psc frames in headless
+Chrome, twice. Both runs finished with 155 of 155 photometered, and their
+`.star` files are byte-identical to each other. All 155 files validate, and
+every one of the 620 lists (155 files, 4 filters) reads `["bandaid
+0.1.dev1046+g702c844fb", "browser-photom 0.1.0+gc78a19e"]`, the 20 files
+written again at frame 20 included (one entry each, not two). Against the
+native 702c844 reference the agreement is that of the 702c844 browser run
+above: the same rows in every filter (10037 TR, 7738 TB, 13185 TG, 15157
+L4), max x and y difference 1.22e-4 px, `fwhm` 2.2e-5 relative; the only
+header differences are `photometry_software` and the `egain` and position
+differences at the 1e-8 level that the Gaia server causes. Median 0.6 s per
+frame, as before; the rewrite at frame 20 took 0.33 s.

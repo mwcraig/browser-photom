@@ -2782,3 +2782,17 @@ in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max |dx| 6.1e-5 px,
 3.8e-4), fwhm within 2.8e-6 relative, ra/dec within 1.4e-9 deg (the
 browser's Gaia answer came from a different server than the
 reference's).
+
+A last review, looking only for more to remove, led to the further cuts
+listed above (the `incremental_star_flags` switch, the plain-path
+`results_dir`, the `log=print` defaults, `on_result`'s extra arguments,
+`run_dashboard`'s parameters, `PLAN.md`, `docs/filesystem-access-notes.md`,
+the earlier-pin paragraphs of the comment above `fetch-bandaid`, and most
+of `docs/dashboard.md` §8). Tests after them: `pixi run test` 651 passed
+(652 minus the one test of the switch left off), `pixi run test-js` 110
+passed, worker tests 81 passed. The five-frame browser run was repeated on
+a build of a08848e: same build size and package set, 5/5 photometered,
+0 skipped, the same log-panel lines, and the five `.star` files are
+byte-identical to those of the 6ff0bfe run above. `pixi run -e dash
+build-dash`, the task the Pages workflow runs, was also run end to end in
+a clean checkout of 8635869 with fresh clones, and built the same site.

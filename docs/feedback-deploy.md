@@ -459,7 +459,7 @@ change:
 ## Notes for maintainers
 
 - Worker tests: `cd feedback-worker && npm test`. They run Vitest inside
-  workerd through `@cloudflare/vitest-pool-workers`, with a local R2 bucket
+  workerd through `@cloudflare/vitest-plugin`, with a local R2 bucket
   and no Cloudflare account. Python tests for the pull script are in
   `tests/test_pull_feedback.py`, and for the review page in
   `tests/test_feedback_summary.py`; neither needs the network or boto3.
@@ -528,12 +528,14 @@ change:
   `no-final` (for `run.failure`: every failed run's final chunk). The
   other order is safe: `run.failure` is optional, so the new worker
   still accepts every chunk an older dashboard sends.
-- Pinned versions (exact): `@cfworker/json-schema` 4.1.1, `wrangler`
-  4.151.1 (bumped 2026-10-18 for the `sharp`/`undici` advisories in
-  miniflare; dev-only, nothing of it ships in the worker), `vitest` 4.1.11,
-  `@cloudflare/vitest-pool-workers` 0.22.0. `npm audit` still lists those
-  advisories against the pool's own nested `wrangler` and `miniflare`
-  (its latest, 0.23.0, pins wrangler 4.124 and an August miniflare); that
-  clears only when Cloudflare releases a pool built on a fixed miniflare.
-  Never `npm audit fix --force`: it downgrades the pool to a breaking
-  version.
+- Pinned versions (exact, as of 2026-12-17): `@cfworker/json-schema` 4.1.7,
+  `wrangler` 4.169.1 (dev-only, nothing of it ships in the worker), `vitest`
+  4.1.12, `@cloudflare/vitest-plugin` 1.13.0. The plugin is the renamed
+  `@cloudflare/vitest-pool-workers`, which gets no further updates and
+  refuses vitest 5. The plugin accepts vitest 4.1 and 5; at vitest 5.1.2
+  the tests pass, but every run warns that `node:inspector` is not
+  available, because the worker does not set `nodejs_compat`. `npm audit`
+  lists a `ws` advisory against `wrangler`'s own nested `miniflare`, which
+  clears at `wrangler` 4.176.0 or later, and a `semver` one. Do not run
+  `npm audit fix --force`: it moves `wrangler` off its exact pin. Change
+  the pin in `package.json` and run the tests instead.

@@ -13,7 +13,28 @@ version = "0.1.0"
 fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/astropy/astrowidgets astrowidgets-src) && git -C astrowidgets-src pull --ff-only"
 # Full clone (not shallow) so hatch-vcs sees tags. Pinned (detached HEAD) to the
 # bandaid commit the dashboard was validated against, so a redeploy cannot
-# silently pick up whatever bandaid main is at build time. 3ff5ac9 is the
+# silently pick up whatever bandaid main is at build time. 702c844 is the
+# merge of bandaid PR #211, 38 commits past 3ff5ac9, with PRs #200 and #205
+# before it. PR #211 writes `.star` files to AAVSO starlist schema 1.0.0,
+# and takes the schema package from AAVSO/public-utils at the tag
+# `aavso-starlist-schema-v1.0.0rc1` (see `fetch-starlist-schema` below; the
+# old mwcraig/aavso-starlist-schema repository is archived). Each file now
+# states `schema_version` "1.0.0" and `photometry_software`
+# (`["bandaid <version>"]`, filled by bandaid), and may carry
+# `absolute_focus`, `bias` and a per-star `fwhm` (null from bandaid). The
+# schema is stricter: it refuses NaN, infinity and unknown keys, wants the
+# observer code as 2 to 7 capital letters and the site elevation between
+# -500 and 9000 m, and a frame whose file fails it is skipped at write time
+# (`StarListValidationError`). A filter whose gain is not finite loses its
+# own list, not the frame. `prepare_batch` stops on a metadata key that is
+# neither a schema field nor one bandaid knows (the form's four keys are all
+# schema fields). The schema package needs pydantic >= 2.11. PR #200 keeps a
+# frame's measured numbers in the QA row of a starless or write-time skip;
+# `make_bandaid_processor` now builds its write-time skip row the same way.
+# PR #205 bounds the GAVO Gaia query with a polygon and tries GAVO up to
+# three times. The names `make_bandaid_processor` uses are unchanged, and
+# `FrameResult.schema_version` (the QA record's version) is still 2.
+# The previous pin, 3ff5ac9, is the
 # merge of bandaid PR #199 (closes bandaid #184), 25 commits past 1cf212a,
 # with PR #198 before it. Together they let the Seestar's static list of
 # camera-replaced pixels be built from frames given one at a time:
@@ -26,8 +47,8 @@ fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/
 # of a run of 15 to 19 frames), and the tester report holds those frames'
 # rows until then. In the browser that costs about 75 ms a frame for the
 # first 19 frames and about 24 MB of heap. On the 155 LS Psc frames the
-# browser now drops the same 25 L4 rows as a native run, where it dropped
-# 16 before. A native run is unchanged from 1cf212a. No requirement moved.
+# browser dropped the same 25 L4 rows as a native run, where it dropped
+# 16 before. A native run was unchanged from 1cf212a. No requirement moved.
 # The previous pin, 1cf212a, is the
 # merge of bandaid PR #196, 38 commits past 9baaf7c. It brings PR #183: the
 # Seestar50 profile now names the `seestar_core_replaced` star flagger, on by
@@ -81,13 +102,22 @@ fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/
 # Move the pin deliberately, together with the call in
 # `make_bandaid_processor` (the one place this repo calls bandaid; the watch
 # notebook goes through it too).
-fetch-bandaid = "(test -d bandaid-src || git clone https://github.com/mwcraig/bandaid bandaid-src) && git -C bandaid-src fetch && git -C bandaid-src checkout 3ff5ac9"
+fetch-bandaid = "(test -d bandaid-src || git clone https://github.com/mwcraig/bandaid bandaid-src) && git -C bandaid-src fetch && git -C bandaid-src checkout 702c844"
 # Pinned to the commit bandaid's pyproject pins (detached HEAD)
 fetch-eloy = "(test -d eloy-src || git clone https://github.com/mwcraig/eloy eloy-src) && git -C eloy-src fetch && git -C eloy-src checkout a056c91a945772e0520a89695f8fcd16fda36870"
-fetch-starlist-schema = "(test -d aavso-starlist-schema-src || git clone https://github.com/mwcraig/aavso-starlist-schema aavso-starlist-schema-src) && git -C aavso-starlist-schema-src pull --ff-only"
+# The starlist schema package, pinned (detached HEAD) to the tag bandaid's
+# pyproject pins. It lives in the `schemas/starlist` subdirectory of
+# AAVSO/public-utils, which is the path environment.yml installs. Full clone
+# with tags: the package's version comes from hatch-vcs, which looks for an
+# `aavso-starlist-schema-v*` tag. Move this tag (`SCHEMA_TAG`) together with
+# the bandaid pin. It fetches only when the clone lacks the tag, because
+# `pixi run test` runs this too and should not need the network every time.
+fetch-starlist-schema = { cmd = "(test -d aavso-public-utils-src || git clone https://github.com/AAVSO/public-utils aavso-public-utils-src) && (git -C aavso-public-utils-src show-ref --verify --quiet refs/tags/$SCHEMA_TAG || git -C aavso-public-utils-src fetch --tags) && git -C aavso-public-utils-src checkout $SCHEMA_TAG", env = { SCHEMA_TAG = "aavso-starlist-schema-v1.0.0rc1" } }
 # Writes content/build_info.py (gitignored) with the bandaid and browser-photom
 # SHAs this build embeds in every starlist's file name and in the zip name --
-# the starlist schema has no software-version field yet. After fetch-bandaid
+# the starlist schema's `photometry_software` field is filled by bandaid with
+# its own version only, so it cannot name the browser-photom commit. After
+# fetch-bandaid
 # so the SHA is the pinned checkout's, and before either build so the module
 # is copied into the kernel with the rest of content/.
 build-info = { cmd = "python scripts/write_build_info.py", depends-on = ["fetch-bandaid"] }
@@ -96,7 +126,10 @@ serve = "python -m http.server 8000 --directory dist"
 # Image file server + CORS proxy on :8001 (see content/helper.py), e.g.
 #   pixi run helper ~/Downloads/ey_uma
 helper = "python scripts/local_helper.py"
-test = "pytest"
+# The form check (`validate_metadata`) calls the starlist schema package,
+# which pytest imports from the clone's source (pytest.ini), so the clone
+# is checked out at the pinned tag first.
+test = { cmd = "pytest", depends-on = ["fetch-starlist-schema"] }
 # The glob is quoted so node expands it: node >= 22 treats a bare directory
 # positional as a glob pattern and matches the directory itself, not the
 # files under it.
@@ -116,6 +149,11 @@ anywidget = "==0.11.0"
 pytest = "*"
 # tests/test_feedback_*.py validate report chunks against feedback/report.schema.json
 jsonschema = "*"
+# The starlist schema package's own imports, for the host tests of the form
+# check; the package itself comes from `fetch-starlist-schema`, and it needs
+# pydantic 2.11 or later.
+pydantic = ">=2.11"
+numpy = "*"
 nodejs = "*"
 
 # Voici lives in its own environment on purpose: voici 0.10 -> voici-core pins

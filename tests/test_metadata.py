@@ -31,6 +31,52 @@ def test_observer_required(blank):
     assert any("observer" in e.lower() for e in errors)
 
 
+@pytest.mark.parametrize("code", ["AB", "abcdefg", " lgeb "])
+def test_observer_codes_of_two_to_seven_letters_are_accepted(code):
+    meta, errors = validate_metadata(observer=code, site_elev=1675)
+    assert errors == []
+    assert meta["observer"] == code.strip().upper()
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "A", "ABCDEFGH", "AB1", "AB-C", "AB C", "ÉTÉ", "123",
+        # str.upper() turns these into ASS, FF, II and ST, which the schema
+        # accepts; they are refused because they were not typed in ASCII.
+        "aß", "ﬀ", "ıı", "ſt",
+    ],
+)
+def test_an_observer_code_the_starlist_schema_refuses_is_refused_here(code):
+    # bandaid leaves this rule to the schema, which applies it when a frame's
+    # file is written: unchecked here, every frame would be photometered and
+    # then skipped.
+    meta, errors = validate_metadata(observer=code, site_elev=1675)
+    assert "observer" not in meta
+    assert errors == [
+        "Observer code must be 2 to 7 letters, as AAVSO issued it "
+        "(no digits, spaces or punctuation)."
+    ]
+
+
+@pytest.mark.parametrize("elev", [-500, "-500", 0, 9000, "9000.0"])
+def test_elevations_inside_the_starlist_schemas_range_are_accepted(elev):
+    # The schema's range includes both ends (-500 <= elev <= 9000), so each
+    # end is tried, as a number and as text.
+    meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
+    assert errors == []
+    assert meta["site_elev"] == float(elev)
+
+
+@pytest.mark.parametrize("elev", [-500.5, "-501", 9000.1, "16750", 1e6])
+def test_an_elevation_outside_the_starlist_schemas_range_is_refused(elev):
+    # Just past each end of the range, and far past it: an extra digit
+    # (16750 for 1675) is the likely slip.
+    meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
+    assert "site_elev" not in meta
+    assert errors == ["Site elevation must be between -500 and 9000 metres."]
+
+
 @pytest.mark.parametrize("blank", [None, "", "   "])
 def test_elevation_required(blank):
     meta, errors = validate_metadata(observer="LGEB", site_elev=blank)
@@ -46,8 +92,8 @@ def test_elevation_must_be_numeric():
 
 @pytest.mark.parametrize("text", ["nan", "NaN", "inf", "-inf", "infinity"])
 def test_non_finite_elevation_is_rejected(text):
-    # float() accepts all of these, and nothing downstream would catch them:
-    # site_elev has no range check at all.
+    # float() accepts all of these. They are reported as not a number,
+    # before the range check sees them.
     meta, errors = validate_metadata(observer="LGEB", site_elev=text)
     assert "site_elev" not in meta
     assert any("number" in e.lower() for e in errors)
@@ -55,8 +101,8 @@ def test_non_finite_elevation_is_rejected(text):
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
 def test_non_finite_lat_lon_are_rejected(value):
-    # The range check is `abs(value) > limit`, which is False for NaN -- so
-    # without an explicit finiteness test a NaN latitude passes validation.
+    # Each is reported as not a number (two errors, not a range message),
+    # before the schema's range check sees it.
     meta, errors = validate_metadata(
         observer="LGEB", site_elev=1675, site_lat=value, site_lon=value
     )

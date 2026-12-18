@@ -67,13 +67,17 @@ the cost of copying each image through browser storage once.
 
 `watch_photometry.ipynb` is the drag-and-drop loop above with the simulated
 processing step replaced by the actual
-[bandaid](https://github.com/mwcraig/bandaid) pipeline (pinned to commit `3ff5ac9`,
-the bandaid PR #199 merge; photutils >= 3.1.1; its numpy-only Ballet
+[bandaid](https://github.com/mwcraig/bandaid) pipeline (pinned to commit `702c844`,
+the bandaid PR #211 merge; photutils >= 3.1.1; its numpy-only Ballet
 centroider needs no jax): the first uploaded frame
 that yields an FWHM drives batch prep (source detection, Gaia-DR3-via-VizieR query, contamination
 flagging), then every frame is plate-solved, photometered, written to a
 per-frame `.star` file in `results/`, and deleted from `incoming/`. A final
 cell plots the light curve of a target star from the accumulated results.
+Before the processor is built, `USER_META` goes through the dashboard
+form's check (`validate_metadata`), so an observer code or site elevation
+the starlist schema refuses stops that cell instead of skipping every
+frame after photometering it.
 
 The ~39 MB Ballet CNN weights are downloaded from HuggingFace on first run and
 cached in browser storage (IndexedDB), so later sessions skip the download.

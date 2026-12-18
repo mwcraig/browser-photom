@@ -2554,3 +2554,122 @@ That covers what was still open in issue #30: the static list in the
 browser, and what the log panel says about it (the `Star flags settled ...`
 line; a run that ends with fewer than 15 counted frames gets bandaid's own
 WARNING as a `bandaid: ...` line, which was not exercised in the browser).
+
+# bandaid pin moved to 702c844; starlists in AAVSO schema 1.0.0 (2026-12-17)
+
+bandaid PR #211 merged as 702c844, 38 commits past 3ff5ac9 (PR #200, a
+skipped frame keeps its diagnostics; PR #205, the GAVO polygon and repeated
+tries; then #211). bandaid now writes `.star` files to AAVSO starlist
+schema 1.0.0 and takes the schema package from AAVSO/public-utils
+(`schemas/starlist`) at the tag `aavso-starlist-schema-v1.0.0rc1`; the old
+mwcraig/aavso-starlist-schema repository is archived. Branch
+`bump/bandaid-starlist-schema-1-0`.
+
+What changed here:
+
+- `pixi.toml`: the pin and its comment. `fetch-starlist-schema` now clones
+  AAVSO/public-utils into `aavso-public-utils-src/` and checks out the tag
+  (a full clone with tags, because the package's version comes from
+  hatch-vcs). `environment.yml` installs
+  `./aavso-public-utils-src/schemas/starlist`; `.gitignore` covers the new
+  clone. No other requirement of bandaid moved. The schema package now
+  wants pydantic >= 2.11; the browser environment solved to pydantic 2.14.2
+  with pydantic-core 2.50.2 from emscripten-forge. `environment.yml` now
+  asks for `pydantic>=2.11`, because the pip block installs the package
+  without its requirements and so does not carry that floor into the
+  solve. The build made
+  `aavso_starlist_schema-1.0.0rc1` and `bandaid-0.1.dev1046+g702c844fb`.
+- `make_bandaid_processor`: when the writer rejects a frame's file
+  (`StarListValidationError`), the QA row keeps the frame's measured
+  numbers and only its status changes, as bandaid's `process_batch` does
+  since PR #200. Before, the row was rebuilt blank. The names the call site
+  uses are otherwise unchanged; `FrameResult.schema_version` is still 2 and
+  the QA columns are the same, so the tester-report schema and the worker
+  are not touched.
+- The row sent when a rewrite after star flagging leaves no usable star is
+  still the blank skipped record. bandaid never re-flags a frame it has
+  written, so it has no line to copy; its other skips of a measured frame
+  do keep the numbers. Left as it was on purpose: the case is a guard, and
+  the frame's earlier row was built before the flags changed.
+- Comments and docs that said the schema has no field for the software: it
+  has `photometry_software` now, which bandaid fills with
+  `["bandaid <version>"]` and a caller cannot add to, so the two SHAs stay
+  in the output file names.
+- The form now applies two of the schema's rules before the drop zone is
+  enabled: the observer code must be 2 to 7 letters and the site elevation
+  between -500 and 9000 m (`validate_metadata`). bandaid does not check
+  the code at the start of a run, so without this a mistyped code would
+  photometer every frame and then skip every one at write time; at 3ff5ac9
+  such a code was written into the files. The rules are not copied: the
+  form passes its own fields to the schema's `StarList.model_validate`
+  and keeps the errors that name them (latitude and longitude too, which
+  were hand copies before), with its own wording for the messages. A code
+  not typed in ASCII is refused first, since `str.upper()` turns "ß" into
+  "SS" and the schema would accept the result. The host test environment
+  gained pydantic and numpy, `pytest.ini` imports the schema package from
+  the clone, and `pixi run test` checks the clone out at the pinned tag
+  first (it contacts GitHub only when the clone or the tag is missing, so
+  the tests run offline once the clone is there). The watch
+  notebook runs its `USER_META` through the same check. The tester
+  report's own note about an observer code it cannot take (1 to 10 letters
+  or digits) now shows only for a code the form accepted, which the form's
+  stricter rule makes unreachable; it stays as a guard. This was added
+  after the LS Psc runs below, whose form values pass both rules. A
+  browser build at 0af8bf6 (headless Chrome, feedback URL unset) was made
+  for the schema call: a blank form never calls the schema, so the page
+  reaches the form in the same time as with the copied rules (5.5 to 5.9 s
+  over two runs each), and the first value typed pays the import of
+  pydantic and the schema package, 0.55 s (two runs). A one-letter code, a
+  code with a digit, "aß", "ſt" and elevations 9000.1 and -501 kept the
+  drop zone off; "wcr" and "WCR" with 300.0 turned it on, and the first 5
+  LS Psc frames were all photometered and written.
+
+Tests: `pixi run test` 653 passed (26 new: 1 for the write-time skip row,
+25 for the form rules), `pixi run test-js` 110 passed, worker tests 81
+passed.
+
+LS Psc, 155 frames, at 702c844:
+
+- Native (`bandaid process`, default flags, a scratch pixi environment:
+  numpy 2.5.4, astropy 7.2.0, scipy 1.18.1, photutils 3.1.1, pydantic
+  2.14.4, twirl 0.6.0, eloy a056c91; bandaid pip-installed from a clone,
+  because it now imports the `_version.py` hatch-vcs writes): 155/155
+  written, 0 skipped, 194 s, of which 64 s photometry and about 126 s the
+  Gaia query: vizier.cds.unistra.fr answered 404, the IDIA and CfA mirrors
+  timed out, and GAVO answered. Kept as
+  `~/Downloads/ls_psc_reference_star_702c844/`.
+- Against the 3ff5ac9 reference: the same rows in all four filters (10037
+  TR, 7738 TB, 13185 TG, 15157 L4), none one-sided, per-list fwhm
+  identical, but not bit for bit: ra/dec differ by up to 1.4e-9 deg, x/y
+  by up to 3.6e-6 px, tot_count by up to 2.9e-6 relative, count_err by up
+  to 7.4e-7, and the L4 egain by about 1e-8 in 94 lists. That is the
+  catalog server, not bandaid: 3ff5ac9 run the same day against the same
+  GAVO answer matches 702c844 row for row and value for value in all four
+  filters, egain included.
+- File differences, old to new: `schema_version` "0.1.dev73+gaddd8f13e" ->
+  "1.0.0"; each list gains `photometry_software`
+  (`["bandaid 0.1.dev1046+g702c844fb"]`), `absolute_focus` (1622.0 on the
+  first frame) and `bias` (null); each star gains `fwhm` (null). Nothing
+  removed. All 155 files pass the schema package's `validate_file`.
+- Browser (built from this branch at aaa366c with the feedback URL unset,
+  headless system Chrome driven by Playwright): 155/155 photometered, 0
+  skipped, median 0.6 s/frame, 218 s from drop to done. Of that about 62 s
+  was the Gaia query (CDS failed at once, the IDIA mirror hung, the CfA
+  mirror answered). All 155 files pass `validate_file` and carry the same
+  `schema_version` and `photometry_software` as the native ones. Against
+  the native run: row counts identical in all four filters with no
+  one-sided rows; max |dx|, |dy| 1.22e-4 px; fwhm max 2.2e-5 relative;
+  tot_count max 6.1e-3 (TG -045725); count_err max 1.1e-2 (TB -041108).
+  The same figures as at 3ff5ac9. No key differs between a browser file
+  and its native twin; of the values outside the star rows only the
+  per-list fwhm (the round-off above) and the L4 egain (about 1e-8, the
+  two catalog servers) differ.
+- `~/Downloads/ls_psc_compare_star.py` stops on the new files with
+  `KeyError: 'fwhm'` (the per-star fwhm is new, and null). A copy with a
+  four-line guard for a field that is absent or null on either side made
+  the comparisons above.
+
+Seen on the way, not part of this change: vizier.cds.unistra.fr answered
+404 to the Gaia query from both the native run and the browser on
+2026-12-17, so the first server in bandaid's list cost nothing but the
+second cost a minute.

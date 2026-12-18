@@ -22,9 +22,10 @@ dependencies:
   - photutils>=3.1.1
   - scikit-image
   # pure-Python noarch; pydantic pins an exact pydantic-core, which must
-  # intersect emscripten-forge's builds — pin pydantic down a version if the
-  # solve fails
-  - pydantic
+  # intersect emscripten-forge's builds. The starlist schema package needs
+  # 2.11 or later, and the pip block below does not carry that into the
+  # solve, so if the solve fails pin down no further than 2.11.
+  - pydantic>=2.11
   - python-dateutil
   - ipywidgets>=8
   # noarch on conda-forge, as are all three of its deps, so it belongs here
@@ -52,4 +53,6 @@ dependencies:
       - twirl==0.5.2
       - ./eloy-src
       - ./bandaid-src
-      - ./aavso-starlist-schema-src
+      # The starlist schema package is a subdirectory of AAVSO/public-utils,
+      # checked out by `pixi run fetch-starlist-schema` at the tag bandaid pins.
+      - ./aavso-public-utils-src/schemas/starlist

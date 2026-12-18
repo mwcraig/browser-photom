@@ -1,8 +1,8 @@
 """The software stamp in every output name.
 
-The starlist schema cannot yet record what produced a starlist, so the
-bandaid and browser-photom SHAs ride in the `.star` and zip file names
-instead. The SHAs come from a generated `content/build_info.py`
+The starlist schema's `photometry_software` field carries bandaid's version
+only, so the bandaid and browser-photom SHAs ride in the `.star` and zip
+file names. The SHAs come from a generated `content/build_info.py`
 (scripts/write_build_info.py, the `build-info` pixi task); without one the
 names say "unknown" rather than the kernel failing in its one output path.
 """

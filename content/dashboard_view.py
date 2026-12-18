@@ -404,7 +404,9 @@ class DashboardView:
         _show(self.report_comment, wanted)
         notes = []
         problem = self._report_obscode_problem()
-        if wanted and problem and self.observer.value.strip():
+        # Only for a code the form accepted: one it refused is already
+        # explained in the form's own error list, and no run can start.
+        if wanted and problem and "observer" in self._meta:
             notes.append(problem + " Nothing will be sent until it is fixed.")
         _comment, comment_problem = clean_comment(self.report_comment.value)
         if wanted and comment_problem:

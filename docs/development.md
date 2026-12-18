@@ -12,7 +12,7 @@ pixi run test      # host-side pytest over content/photom_dashboard.py
 pixi run test-js   # Node's built-in test runner over content/dropzone.js
 ```
 
-`pixi run test` needs neither numpy, astropy nor bandaid — the
+`pixi run test` needs neither astropy nor bandaid — the
 photometry step is injected into `PhotometryDashboard` as a plain
 `process_frame(path, name)` callable, so the tests exercise metadata
 validation, chunk assembly, run-state bookkeeping, zip building, and the full
@@ -22,6 +22,14 @@ notice and banner; it needs ipywidgets and anywidget, which the default pixi
 environment has (anywidget is pinned there for the build).
 `pixi run test-js` has no npm dependencies; it runs directly against
 `content/dropzone.js` with `node --test`.
+
+The metadata form's check (`validate_metadata`) calls the AAVSO starlist
+schema package, so the default pixi environment has pydantic and numpy,
+`pytest.ini` puts the package's source
+(`aavso-public-utils-src/schemas/starlist/src`) on `pythonpath`, and
+`pixi run test` runs `fetch-starlist-schema` first to check out the
+pinned tag. That task contacts GitHub only when the clone or the tag is
+missing, so the tests run offline once the clone is there.
 
 ## Layout
 
@@ -54,8 +62,8 @@ environment has (anywidget is pinned there for the build).
   itself (CNN for the brightest ~30 stars, a WCS offset plane for the rest; bandaid
   PR #147), so the dashboard and the bandaid CLI share one policy; `docs/dashboard.md`
   describes it and what still separates their outputs. Everything above that function is
-  import-free beyond the standard library, so the tests need neither numpy, astropy,
-  nor bandaid.
+  import-free beyond the standard library, except that `validate_metadata` imports the
+  starlist schema package when called, so the tests need neither astropy nor bandaid.
 - `content/dashboard_view.py` — the ipywidgets shell: one `VBox` with three panels
   (setup form, running progress, done/download) that are shown and hidden rather than
   swapped in and out of `children`, so the drop zone's front end is never torn down
@@ -71,9 +79,9 @@ environment has (anywidget is pinned there for the build).
 - `content/spike_comm.ipynb` — standalone throughput probe: times a binary comm buffer
   round trip in both directions at several sizes, to check whether `CHUNK_BYTES` (in
   `content/photom_dashboard.py`) should move off 1 MiB.
-- `bandaid-src/`, `eloy-src/`, `aavso-starlist-schema-src/` — clones fetched by
-  `pixi run build` (bandaid pinned to commit `3ff5ac9`, the bandaid PR #199
-  merge, which includes the Seestar core-pixel flag of PR #183 and its static list built as frames arrive; photutils >= 3.1.1; eloy pinned to the commit bandaid pins), installed into the kernel via the `pip:`
+- `bandaid-src/`, `eloy-src/`, `aavso-public-utils-src/` — clones fetched by
+  `pixi run build` (bandaid pinned to commit `702c844`, the bandaid PR #211
+  merge, which writes starlists to AAVSO starlist schema 1.0.0 and includes the Seestar core-pixel flag of PR #183 and its static list built as frames arrive; photutils >= 3.1.1; eloy pinned to the commit bandaid pins; the starlist schema package is the `schemas/starlist` subdirectory of AAVSO/public-utils at the tag `aavso-starlist-schema-v1.0.0rc1`, which bandaid pins too), installed into the kernel via the `pip:`
   section.
 - `content/helper.py` — notebook-side client for the local helper: `list_images()`,
   `open_fits()`, and `use_proxy()` (routes astroquery SIMBAD/VizieR through the proxy);
@@ -100,7 +108,7 @@ environment has (anywidget is pinned there for the build).
   performance sections and referenced from them.
 - `pytest.ini` — points `pytest` at `tests/` and puts `content/` on `pythonpath`, since
   the kernel imports these modules by sitting in the same directory rather than as an
-  installed package.
+  installed package; the starlist schema clone's `src` is on it too.
 - `tests/` — host-side tests (`pixi run test`), covering
   `content/photom_dashboard.py`'s metadata validation, chunk assembly, run-state
   bookkeeping, zip building, the provenance stamp in output names (and its

@@ -105,7 +105,8 @@ class FakeBandaid(types.ModuleType):
     def process_frame(self, path, prep, *, user_specific_metadata, label, fail_fast):
         self.frame_calls.append(label)
         return types.SimpleNamespace(
-            ok=True, qa={"file": label, "status": "ok"}, schema_version=1,
+            ok=True, qa={"file": label, "status": "ok", "fwhm": 3.2},
+            schema_version=1,
             by_filter={"L4": Table([1, 2])}, error=None, reason_type=None,
             pointing_offset=0.0, file=label,
         )
@@ -552,6 +553,24 @@ def test_reset_clears_the_cooldown(build, fake):
 
 
 # -- incremental star flags (bandaid PR #199) ---------------------------------
+
+
+def test_a_frame_the_writer_rejects_keeps_its_measured_numbers(fake, build, tmp_path):
+    # bandaid 702c844's `process_batch` keeps a photometered frame's
+    # diagnostics when the writer rejects its starlist, and changes only the
+    # status; the dashboard's row must be the same one.
+    def write(by_filter, dest):
+        raise FrameError("observer: String should match pattern '^[A-Z]{2,7}$'")
+
+    fake.write_starlist_set = write
+    proc, _, _, qa = build()
+    assert proc("/tmp/a.fit", "a.fit") == (
+        "observer: String should match pattern '^[A-Z]{2,7}$'"
+    )
+    assert [(name, record) for name, record, _ in qa] == [
+        ("a.fit", {"file": "a.fit", "status": "skipped", "fwhm": 3.2}),
+    ]
+    assert list(tmp_path.glob("*.star")) == []
 
 
 def test_star_flags_off_by_default_keeps_and_rewrites_nothing(fake, build):

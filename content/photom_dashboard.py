@@ -14,8 +14,10 @@ The kernel only receives comm messages while it is idle, so there is no loop
 here: everything happens inside `PhotometryDashboard.handle_message`.
 
 Everything above `make_bandaid_processor` is import-free beyond the standard
-library, so `pixi run test` needs neither numpy, astropy nor bandaid — the
-photometry is injected as a `process_frame(path, name)` callable.
+library, except that `validate_metadata` imports the starlist schema package
+(pydantic and numpy) when it is called. So `pixi run test` needs neither
+astropy nor bandaid — the photometry is injected as a
+`process_frame(path, name)` callable.
 """
 
 from __future__ import annotations
@@ -82,10 +84,12 @@ class ProtocolError(Exception):
 # Provenance
 # --------------------------------------------------------------------------
 #
-# The starlist schema has no field yet for the software that produced a
-# starlist. Until it does, the two SHAs that determine a starlist's numbers
-# -- the pinned bandaid commit and this repo's commit -- ride in the file
-# names: every `.star` is `<stem>.<tag>.star` and the download is
+# Starlist schema 1.0.0 has a `photometry_software` field, but bandaid fills
+# it with its own version only (`["bandaid <version>"]`) and overwrites
+# anything a caller passes, so it cannot name this repo's commit. The two
+# SHAs that determine a starlist's numbers -- the pinned bandaid commit and
+# this repo's commit -- therefore still ride in the file names: every
+# `.star` is `<stem>.<tag>.star` and the download is
 # `<run>-starlists.<tag>.zip`, with `<tag>` = `bandaid-<sha>.browser-photom-
 # <sha>`. The SHAs come from `build_info.py`, which `pixi run build-info`
 # (scripts/write_build_info.py) generates on the host from the two git
@@ -171,11 +175,9 @@ def _as_number(value):
         number = float(text)
     except ValueError:
         return "bad", None
-    # `float()` accepts "nan"/"inf"/"-inf", and neither survives downstream:
-    # site_elev has no range check to catch them, and the lat/lon bound check
-    # is `abs(value) > limit`, which is False for NaN -- so a typed "nan" would
-    # sail through validation and into USER_META, and from there into every
-    # frame's airmass transform.
+    # `float()` accepts "nan"/"inf"/"-inf". They are classed as not a number
+    # here, so the form says so; passed on, the schema would refuse them and
+    # the form would report a range error instead.
     return ("ok", number) if math.isfinite(number) else ("bad", None)
 
 
@@ -183,6 +185,25 @@ def _as_number(value):
 # returns when every field is filled. `make_bandaid_processor` reads it to
 # say whether the form can fix a prep frame's missing output keys.
 FORM_METADATA_KEYS = frozenset({"observer", "site_elev", "site_lat", "site_lon"})
+
+
+def _schema_refuses(fields):
+    """The names of these StarList fields that the starlist schema refuses.
+
+    Only the form's own fields are passed. The schema reports every failing
+    field at once, each by name, so the "missing" errors for all the other
+    StarList fields are dropped by keeping only the names given here.
+    Imported here, not at the top: the schema package needs pydantic, and
+    this module must import without it (as with `import bandaid` below).
+    """
+    from aavso_starlist_schema import StarList
+    from pydantic import ValidationError
+
+    try:
+        StarList.model_validate(fields)
+    except ValidationError as exc:
+        return {e["loc"][0] for e in exc.errors()} & fields.keys()
+    return set()
 
 
 def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None):
@@ -196,35 +217,59 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     override, so blank lat/lon are omitted here rather than defaulted -- the
     header wins. Real Seestar frames carry no ``SITEELEV`` and no observer
     code, so those two have nothing to fall back to and are required.
+
+    Every value that is filled in must also pass the starlist schema, which
+    bandaid applies when a frame's file is written: without the check here
+    a mistyped code or elevation would photometer every frame and then skip
+    every one. The schema decides (`_schema_refuses`); the messages are the
+    form's own, since pydantic's are not fit for a form. A value the schema
+    refuses is reported and left out of the result. The observer code must
+    be typed in ASCII: `str.upper()` turns some other letters into A to Z
+    ("ß" into "SS"), which the schema would then accept.
     """
     meta = {}
     errors = []
 
+    # Clean up what was typed, then let the schema judge every value that
+    # is there to judge, all in one call.
     text = "" if observer is None else str(observer).strip()
-    if text:
-        meta["observer"] = text.upper()
-    else:
-        errors.append("Observer code is required (your AAVSO obscode).")
+    code = text.upper() if text and text.isascii() else None
+    elev_kind, elev = _as_number(site_elev)
+    lat_kind, lat = _as_number(site_lat)
+    lon_kind, lon = _as_number(site_lon)
+    typed = {"observer": code, "site_elev": elev, "site_lat": lat, "site_lon": lon}
+    candidates = {key: value for key, value in typed.items() if value is not None}
+    refused = _schema_refuses(candidates) if candidates else set()
 
-    kind, elev = _as_number(site_elev)
-    if kind == "ok":
+    if not text:
+        errors.append("Observer code is required (your AAVSO obscode).")
+    elif code is not None and "observer" not in refused:
+        meta["observer"] = code
+    else:
+        errors.append(
+            "Observer code must be 2 to 7 letters, as AAVSO issued it "
+            "(no digits, spaces or punctuation)."
+        )
+
+    if elev_kind == "ok" and "site_elev" not in refused:
         meta["site_elev"] = elev
-    elif kind == "blank":
+    elif elev_kind == "ok":
+        errors.append("Site elevation must be between -500 and 9000 metres.")
+    elif elev_kind == "blank":
         errors.append("Site elevation (m) is required; frame headers do not carry it.")
     else:
         errors.append("Site elevation must be a number (metres).")
 
-    for key, label, limit, raw in (
-        ("site_lat", "Latitude", 90.0, site_lat),
-        ("site_lon", "Longitude", 180.0, site_lon),
+    for key, label, limit, kind, value in (
+        ("site_lat", "Latitude", 90, lat_kind, lat),
+        ("site_lon", "Longitude", 180, lon_kind, lon),
     ):
-        kind, value = _as_number(raw)
         if kind == "blank":
             continue  # fall back to the header card
         if kind == "bad":
             errors.append(f"{label} must be a number (decimal degrees) or blank.")
-        elif abs(value) > limit:
-            errors.append(f"{label} must be between -{limit:g} and {limit:g} degrees.")
+        elif key in refused:
+            errors.append(f"{label} must be between -{limit} and {limit} degrees.")
         else:
             meta[key] = value
 
@@ -1307,8 +1352,8 @@ def make_bandaid_processor(
     frame that reached bandaid's per-frame step, measured or not, with the
     frame's final QA record: bandaid's own `FrameResult.qa` (a dict keyed by
     `bandaid.QA_MANIFEST_COLUMNS`, every value a plain str/int/float/bool/
-    None), or the ``skipped`` record rebuilt with `qa_record_skipped` when
-    the writer raised a `FrameError` after photometry -- the same row
+    None), or that record with the ``skipped`` status of `qa_record_skipped`
+    when the writer raised a `FrameError` after photometry -- the same row
     bandaid's own `process_batch` would have put in its QA manifest -- and
     the `FrameResult.schema_version` the record was built under (the tester
     reports carry it as ``qa_schema``, so a report says which column set its
@@ -1628,10 +1673,12 @@ def make_bandaid_processor(
             bandaid.write_starlist_set(by_filter, star_path)
         except FrameError as exc:
             # A frame-quality error at write time (`StarListValidationError`)
-            # is this frame's problem, skipped like any other; its QA row is
-            # rebuilt as `process_batch` rebuilds it. Anything else is a
-            # systemic write failure and propagates.
-            qa = qa_record_skipped(name, exc, pointing_offset=result.pointing_offset)
+            # is this frame's problem, skipped like any other. Its QA row is
+            # built as `process_batch` builds it since bandaid 702c844: the
+            # frame was photometered, so the row keeps what was measured and
+            # only its status changes. Anything else is a systemic write
+            # failure and propagates.
+            qa = {**qa, "status": qa_record_skipped(name, exc)["status"]}
             emit_qa(name, qa, result.schema_version)
             return str(exc)
         # One line per frame, the same shape the watch notebook printed. The

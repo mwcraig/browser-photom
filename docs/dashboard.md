@@ -89,8 +89,9 @@ Python values). The dashboard calls it with `fail_fast=False`, so an
 unexpected error inside bandaid becomes an `error` result with a QA record
 rather than an exception, and reports it with the same `Type: message` text
 `FrameProcessor` prints for a raised one. A `FrameError` the writer raises
-after photometry (`StarListValidationError`) is skipped like any other, with
-its row rebuilt by `qa_record_skipped` as `process_batch` does. The final
+after photometry (`StarListValidationError`) is skipped like any other; its
+row keeps what was measured and takes the skipped status of
+`qa_record_skipped`, as `process_batch` does since bandaid 702c844. The final
 row of every frame that reached the per-frame step goes to the `on_qa(name,
 qa, schema_version)` hook, which the opt-in tester reports consume (§11),
 after mapping non-finite floats to null. The
@@ -194,7 +195,50 @@ bandaid CLI now behaves the same way over a folder, which is what bandaid
 photometry is unchanged; native e29ed5c is byte-identical to native
 66b4e03 and 98183ca on the 155 LS Psc frames, and the browser agrees with
 native as before (numbers in PROGRESS).
-The pin is now 3ff5ac9 (2026-11-30, bandaid PR #199 after PR #198, 25
+The pin is now 702c844 (2026-12-17, bandaid PR #211 after PRs #200 and
+#205, 38 commits past 3ff5ac9). bandaid now writes `.star` files to AAVSO
+starlist schema 1.0.0, and takes the schema package from the
+`schemas/starlist` subdirectory of AAVSO/public-utils at the tag
+`aavso-starlist-schema-v1.0.0rc1`; the `fetch-starlist-schema` task and
+`environment.yml` follow it there (the old mwcraig/aavso-starlist-schema
+repository is archived). What that changes for the dashboard:
+
+- Every file states `schema_version` "1.0.0" and a `photometry_software`
+  list, `["bandaid <version>"]`, which bandaid fills itself. It may also
+  carry `absolute_focus` (from the Seestar's `FOCUSPOS` card), `bias`, and
+  a per-star `fwhm`, which bandaid writes as null; the frame's FWHM stays
+  in each list's `fwhm`. The file names are unchanged.
+- The schema is stricter, and a frame whose file fails it is skipped at
+  write time with a `StarListValidationError` that names the field. It
+  refuses NaN, infinity and unknown keys; the observer code must be 2 to 7
+  capital letters and the site elevation between -500 and 9000 m. bandaid
+  does not check the observer code itself, so unchecked a code that breaks
+  the rule would skip every frame of the run after photometering it. The
+  form therefore asks the schema before the drop zone is enabled:
+  `validate_metadata` passes the form's own fields to
+  `StarList.model_validate` and keeps only the errors that name them, so
+  the rules are the schema's and not copies. The messages stay the form's
+  own. The code must be typed in ASCII, because `str.upper()` turns a few
+  other letters into A to Z ("ß" into "SS"). A blank form never calls
+  the schema, so pydantic and the schema package load with the first value
+  typed (0.55 s in the browser), not at page start. The watch notebook
+  runs its `USER_META` through the same check.
+- A filter whose gain is not finite loses its own list, and the frame keeps
+  the others; the frame is skipped only when no list is left.
+- `prepare_batch` stops on a metadata key that is neither a schema field
+  nor one bandaid knows, and ignores keys that start with an underscore.
+  The form's four keys are all schema fields.
+- A frame skipped for having no usable star, or because the writer rejected
+  its file, keeps its measured numbers in its QA row (PR #200);
+  `make_bandaid_processor` builds its write-time skip row the same way now.
+  The QA columns and `FrameResult.schema_version` (2) are unchanged, so the
+  tester-report schema and the worker are untouched.
+- The GAVO fallback of the Gaia query is bounded by a polygon and tried up
+  to three times (PR #205); same host, so nothing new for the browser to
+  reach.
+- The schema package needs pydantic >= 2.11.
+
+Before that the pin was 3ff5ac9 (2026-11-30, bandaid PR #199 after PR #198, 25
 commits past 1cf212a; closes bandaid #184). It lets the Seestar's static
 list of always-overwritten pixels be built from frames given one at a time,
 which is what the dashboard needed: `prepare_batch(...,
@@ -312,8 +356,9 @@ about 3e-5 px from float32 rounding under numpy 2, is bandaid #155 and is in
 no pin yet. This is the one place that difference is described; `docs/development.md`, PROGRESS and
 the code comments point here. Everything in `photom_dashboard.py` above
 `make_bandaid_processor` is import-free beyond the standard library
-(a rule its module docstring states), so the host test environment needs neither numpy,
-astropy, nor bandaid.
+(a rule its module docstring states), except that `validate_metadata`
+imports the starlist schema package (pydantic and numpy) when called, so
+the host test environment needs neither astropy nor bandaid.
 
 Two further fixes from the PR-review batch live in this same seam.
 `make_bandaid_processor` returns a `process_frame` with a `reset()` hook
@@ -789,9 +834,11 @@ pixi run build-dash     # voici build --contents content --output-dir dist-dash
 pixi run serve-dash     # http.server on :8010, serving dist-dash/
 ```
 
-**Software provenance in the output names.** The starlist schema has no
-field yet for the software that produced a starlist. Until it does, the two
-SHAs that determine a starlist's numbers ride in the file names: every
+**Software provenance in the output names.** Starlist schema 1.0.0 has a
+`photometry_software` field, but bandaid fills it with its own version only
+(`["bandaid <version>"]`) and overwrites anything a caller passes, so it
+cannot name the browser-photom commit. The two
+SHAs that determine a starlist's numbers therefore still ride in the file names: every
 `.star` is `<frame stem>.<tag>.star` and the download is
 `<run>-starlists.<tag>.zip`, where `<tag>` is
 `bandaid-<sha>.browser-photom-<sha>` (`photom_dashboard.provenance_tag`,
@@ -810,9 +857,9 @@ cannot pass for the committed one; untracked files (the fetched clones)
 do not count. Without the module — the host test environment, or a build
 that skipped the task — the names say `unknown` rather than the kernel
 failing in its one output path. The watch notebook writes through the same
-`make_bandaid_processor`, so its starlists carry the stamp too. When the
-schema grows a software-version field, the tag's two SHAs are what should
-move into it.
+`make_bandaid_processor`, so its starlists carry the stamp too. If bandaid
+comes to let a caller add an entry to `photometry_software`, the
+browser-photom SHA is what should move into it.
 
 Entry point: `http://localhost:8010/voici/render/photometry_dashboard.html`.
 Voici's generated index page also lists the other notebooks under `content/`
@@ -1006,17 +1053,18 @@ chunking protocol itself. The 2026-08-11 run rules this out.
 
 The Python tests (`pixi run test` / `pytest`, `pytest.ini` puts `content/` on
 `sys.path` since it's a JupyterLite contents directory, not an installed package)
-and the JS tests (`pixi run test-js`) all run natively — no browser, no astropy,
-no bandaid and no numpy needed anywhere, because photometry is injected as a
+and the JS tests (`pixi run test-js`) all run natively — no browser, no astropy
+and no bandaid needed anywhere, because photometry is injected as a
 `process_frame(path, name)` callable rather than imported at module scope (the
-module docstring; `FrameProcessor`).
+module docstring; `FrameProcessor`). The form check does call the starlist
+schema package; `docs/development.md` says how the host tests get it.
 
 | file | covers |
 |---|---|
 | `tests/test_chunk_assembly.py` | `ChunkAssembler` (ordering, out-of-order/duplicate/mismatched-`nchunks` rejection, basename sanitization against `../` paths, binary exactness, multiple files in flight) and `FrameProcessor` (MEMFS copy removed on success, on a returned skip string, and on a raised exception) |
 | `tests/test_dashboard_flow.py` | `PhotometryDashboard`'s full message protocol end to end, via a `FakeWidget` stand-in for anywidget: manifest → chunk/ack sequencing → file_done → run_done, cancel mid-upload, zip_request/zip/zip_error, malformed and buffer-less chunk messages, a second manifest restarting a finished run, and `hidden_episode` (recorded mid-run, after `run_done` and after a cancel; the 2 s threshold; reset by a new manifest but not a refused one; dismiss; the banner's "keep this tab visible" instruction only mid-run; malformed payloads ignored with no `error`; the `_HANDLERS` row's failure reply pinned to `hidden_episode_error`; a nonpositive `slowdown_factor` refused), and the reporting hooks (a raising hook costs nothing; a cancel with a reason hands `on_end` its reason and message, the first cancel's only; two-argument `on_end` hooks still called for `done` and bare cancels) |
 | `tests/test_bandaid_processor.py` | `make_bandaid_processor` against stub `bandaid`, `env_setup` and `ballet_sgemm` modules in `sys.modules`: bandaid warnings forwarded to the log as one `bandaid: ` line (bandaid's longest real per-server line whole, a multi-line message cut to its first line, an over-long one cut to 200 characters), `exc_info` records and INFO left out, non-catalog templates once per run until `reset()` or a rebuild, catalog warnings every time, one handler however often the processor is built, a raising `log` swallowed; the `Preparing the batch from <name>...` line before every `prepare_batch` call and only then, a non-Gaia `BatchPrepError` retried on the next frame, a fast Gaia failure (0.3 s, and exactly at the 10 s threshold) likewise, a slow one keeping its `batch prep failed: ` reason and starting a 60 s cooldown whose frames are skipped with the short reason without calling `prepare_batch` or emitting QA, the retry after it, doubling to the 600 s cap, a non-Gaia failure leaving the step alone, the caller's `retry_hint` in the cooldown line, a new drop after success and `reset()` starting over |
-| `tests/test_metadata.py` | `validate_metadata`'s required/optional field rules, numeric parsing, and lat/lon range checks |
+| `tests/test_metadata.py` | `validate_metadata`'s required/optional field rules, numeric parsing, the lat/lon range checks, and the observer-code and elevation rules, which the form leaves to the starlist schema (codes not typed in ASCII refused first) |
 | `tests/test_run_state.py` | `RunState` counters — uploaded/processed/skipped/remaining bookkeeping, `finished`, and that `remaining` never goes negative |
 | `tests/test_zip.py` | `build_results_zip` — flattening to basenames, `.star`-only filtering, sorted and byte-deterministic output, and its error cases (empty/missing directory) |
 | `tests/test_provenance.py` | the software stamp (§7): `provenance_tag`/`starlist_name`/`zip_name`, the `unknown` fallback without `build_info`, the dashboard picking up a generated `build_info`, and `scripts/write_build_info.py` against throwaway git repos (both SHAs recorded, `-dirty` on tracked changes only, failure outside a checkout) |

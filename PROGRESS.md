@@ -2757,5 +2757,21 @@ files, and its one sentence in `docs/dashboard.md` about the watch
 notebook's metadata check was removed. Tests after the rebase:
 `pixi run test` 652 passed (653 on main, minus the one removed test),
 `pixi run test-js` 110 passed, worker tests 81 passed with the worker's
-packages reinstalled (`npm ci`). The browser build and the 5-frame run
-above were made at 3ff5ac9 and have not been repeated at 702c844.
+packages reinstalled (`npm ci`).
+
+The browser build and the 5-frame run were then repeated on the rebased
+branch (6ff0bfe, bandaid 702c844, feedback URL unset, built on the scratch
+drive). The build is the same as above: only `photometry_dashboard.html`
+under `voici/render/`, 179 MB, 101 kernel packages, the same set with only
+bandaid and the schema package changed (pydantic 2.14.2, numpy 2.5.5,
+twirl 0.5.2, aavso_starlist_schema 1.0.0rc1). The same five LS Psc frames
+in headless Chrome: the form came up with no Python error, the drop zone
+turned on once the form was filled (so pydantic and the schema package
+import in the kernel), no ImportError in the console, 5/5 photometered,
+0 skipped, median 0.7 s/frame, every file stating `schema_version`
+"1.0.0". Against the native 702c844 reference the rows match one for one
+in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max |dx| 6.1e-5 px,
+|dy| 1.2e-4 px, tot_count max 2.1e-3 relative (TB; the others within
+3.8e-4), fwhm within 2.8e-6 relative, ra/dec within 1.4e-9 deg (the
+browser's Gaia answer came from a different server than the
+reference's).

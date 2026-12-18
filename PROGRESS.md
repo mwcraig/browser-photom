@@ -2705,23 +2705,30 @@ Removed:
   stand-in CNN already comes from their stub `ballet_sgemm`, and the
   dashboard's hint ("drop the folder or files again to retry now") is now
   written into the cooldown log line itself, unchanged word for word.
+- The rest of the options only the notebooks needed: the
+  `incremental_star_flags` switch of `make_bandaid_processor` (the
+  dashboard always builds the star-flag list as frames arrive, as it did
+  with the switch on, and `dashboard_view.INCREMENTAL_STAR_FLAGS` is gone),
+  the `log=print` defaults of `make_bandaid_processor` and `load_cnn`, the
+  plain-path form of `results_dir` (it is now always a callable), and every
+  parameter of `run_dashboard`. `on_result(name, by_filter, prep)` is now
+  `on_result(by_filter)`. One test of the switch left off is gone.
+- `PLAN.md` and `docs/filesystem-access-notes.md`; the last commit that
+  has them is 8635869.
 - The "Developer notebooks" link on `pages/index.html`.
 
 Kept on purpose:
 
-- The `log=print` default and the `on_result(name, by_filter, prep)`
-  signature of `make_bandaid_processor`.
 - pixi `[dependencies]` (`jupyterlite-core`, `jupyter_server`, `pip`) and
   the `[feature.dash]` split, so neither environment's solve changes; only
   the comment changed. `pixi.lock` is unchanged.
 - `.gitignore` entries `dist/` and `astrowidgets-src/`, for old checkouts.
-- `PLAN.md`, `docs/filesystem-access-notes.md`,
-  `docs/speedup-plan-2026-08.md` as history, each with a short note that
-  the files they name were removed. The speedup plan is still the source
-  of the dashboard's 7x hidden-tab figure.
+- `docs/speedup-plan-2026-08.md` as history, with a short note that the
+  files it names were removed. It is still the source of the dashboard's
+  7x hidden-tab figure.
 - `docs/dashboard.md` §8 (the comm-throughput measurement behind
-  `CHUNK_BYTES`), reworded as the record of a removed notebook; the
-  section numbers are unchanged. §9's "comm throughput (still open)" now
+  `CHUNK_BYTES`), shortened to the 2026-08-22 table and its conclusion;
+  the section numbers are unchanged. §9's "comm throughput (still open)" now
   agrees with §8 that the 2026-08-22 rerun settled it.
 
 Comments and docs that described the notebooks, the lab site or the helper

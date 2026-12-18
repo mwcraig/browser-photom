@@ -10,7 +10,7 @@ import os
 WEIGHTS_FILE = "ballet_weights.npz"
 
 
-def load_cnn(log=print):
+def load_cnn(log):
     """Return a ready SgemmBallet, downloading/caching the ~39 MB weights."""
     import numpy as np
     import requests

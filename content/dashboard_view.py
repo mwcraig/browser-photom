@@ -67,11 +67,6 @@ INSTRUCTIONS = f"""
 """
 
 LOG_LINES = 12
-# Build the Seestar's static list of camera-replaced pixels as the frames
-# arrive (bandaid PR #199), and write a run's first starlists again once it
-# exists. See `make_bandaid_processor`.
-INCREMENTAL_STAR_FLAGS = True
-
 # The opt-in's consent text: the body of the dialog that opens when the box
 # is ticked (`ConsentCheckbox`; the box only ticks once the tester confirms
 # there), shown nowhere else. The spec's fixed decision: say plainly that
@@ -727,7 +722,7 @@ class DashboardView:
         except Exception:  # noqa: BLE001
             pass
 
-    def _on_result(self, _name, by_filter, _prep):
+    def _on_result(self, by_filter):
         # The site bandaid resolved for the frame, from its tables' meta.
         # Checked every frame (cheap) so a run whose first frame lacked
         # SITELAT still picks the position up later, but kept once found:
@@ -816,7 +811,6 @@ class DashboardView:
                 log=self.log,
                 on_qa=self._on_qa,
                 on_result=self._on_result,
-                incremental_star_flags=INCREMENTAL_STAR_FLAGS,
                 on_reflag=self._on_reflag,
             )
         except Exception as exc:  # noqa: BLE001 - any setup failure latches

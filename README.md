@@ -46,5 +46,3 @@ Docs:
   tester-report worker.
 - [docs/speedup-plan-2026-08.md](docs/speedup-plan-2026-08.md): performance
   measurements and the optimization plan for in-browser photometry.
-- [docs/filesystem-access-notes.md](docs/filesystem-access-notes.md): the
-  abandoned jupyterlab-filesystem-access approach to local files.

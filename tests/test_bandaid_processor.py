@@ -207,7 +207,7 @@ def build(fake, tmp_path):
         fake.clock = clock
         qa = []
         proc = make_bandaid_processor(
-            {} if user_meta is None else user_meta, tmp_path,
+            {} if user_meta is None else user_meta, lambda: tmp_path,
             log=lines.append, provenance="tag", clock=clock,
             on_qa=lambda *a: qa.append(a), **kw,
         )
@@ -292,7 +292,7 @@ def test_a_failing_log_callback_does_not_break_bandaid(fake, tmp_path):
     def broken(_message):
         raise RuntimeError("view is gone")
 
-    make_bandaid_processor({}, tmp_path, log=broken, provenance="t")
+    make_bandaid_processor({}, lambda: tmp_path, log=broken, provenance="t")
     logging.getLogger("bandaid").warning("still fine")  # must not raise
 
 
@@ -341,6 +341,7 @@ def test_prep_is_announced_before_the_call_and_only_when_it_is_attempted(build, 
     assert len(lines) == 4
 
     proc, lines, clock, _qa = build()
+    fake.build_at = 99  # no star-flag line among the ones checked below
     fake.prep_outcomes = [gaia_failure()]
     proc("a.fit", "a.fit")
     assert lines[0] == PREP_LINE
@@ -561,22 +562,10 @@ def test_a_frame_the_writer_rejects_keeps_its_measured_numbers(fake, build, tmp_
     assert list(tmp_path.glob("*.star")) == []
 
 
-def test_star_flags_off_by_default_keeps_and_rewrites_nothing(fake, build):
-    proc, lines, _, _ = build()
-    for name in "abcd":
-        assert proc(f"/tmp/{name}.fit", f"{name}.fit") is None
-    assert proc.pending() == frozenset()
-    proc.finish()
-    assert fake.prep_options == [{}]
-    assert len(fake.writes) == 4
-    assert not fake.finished
-    assert not any("Star flags" in line for line in lines)
-
-
 def test_star_flags_rewrite_the_kept_frames_once_the_list_is_built(fake, build):
     reflagged = []
     proc, lines, _, _ = build(
-        incremental_star_flags=True, on_reflag=lambda *a: reflagged.append(a),
+        on_reflag=lambda *a: reflagged.append(a),
     )
     for name in "abcd":
         assert proc(f"/tmp/{name}.fit", f"{name}.fit") is None
@@ -603,7 +592,7 @@ def test_star_flags_rewrite_the_kept_frames_once_the_list_is_built(fake, build):
 
 
 def test_star_flags_finish_settles_a_short_run(fake, build):
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
     for name in "ab":
         proc(f"/tmp/{name}.fit", f"{name}.fit")
     assert len(fake.writes) == 2
@@ -618,7 +607,7 @@ def test_star_flags_finish_settles_a_short_run(fake, build):
 
 
 def test_star_flags_finish_with_too_few_frames_leaves_files_as_written(fake, build):
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
     proc("/tmp/a.fit", "a.fit")
     proc.finish()
     assert fake.finished and len(fake.writes) == 1
@@ -628,7 +617,7 @@ def test_star_flags_finish_with_too_few_frames_leaves_files_as_written(fake, bui
 def test_star_flags_a_skipped_first_frame_does_not_end_the_keeping(fake, build):
     # Only measured frames are kept, so "nothing kept" must not be read as
     # "settled" after a frame that was skipped.
-    proc, _, _, _ = build(incremental_star_flags=True)
+    proc, _, _, _ = build()
     ok = fake.process_frame
     fake.process_frame = lambda path, prep, **kw: types.SimpleNamespace(
         ok=False, qa={"file": kw["label"]}, schema_version=1, by_filter={},
@@ -644,7 +633,7 @@ def test_star_flags_a_skipped_first_frame_does_not_end_the_keeping(fake, build):
 
 
 def test_star_flags_reset_drops_the_kept_frames(fake, build):
-    proc, _, _, _ = build(incremental_star_flags=True)
+    proc, _, _, _ = build()
     for name in "ab":
         proc(f"/tmp/{name}.fit", f"{name}.fit")
     proc.reset()
@@ -659,7 +648,7 @@ def test_star_flags_reset_drops_the_kept_frames(fake, build):
 def test_star_flags_a_rewrite_with_no_usable_star_removes_the_file(fake, build, tmp_path):
     reflagged = []
     proc, lines, _, _ = build(
-        incremental_star_flags=True, on_reflag=lambda *a: reflagged.append(a),
+        on_reflag=lambda *a: reflagged.append(a),
     )
     real_write = fake.write_starlist_set
 
@@ -683,13 +672,13 @@ def test_star_flags_a_rewrite_with_no_usable_star_removes_the_file(fake, build, 
 
 
 def test_star_flags_a_failing_reflag_never_fails_the_frame(fake, build):
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
 
     def boom(by_filter, prep):
         raise KeyError("TR")
 
     fake.reflag_stars = boom
     # reflag_stars is bound at build time, so rebuild with the broken one.
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
     assert proc("/tmp/a.fit", "a.fit") is None
     assert any("left as first written (KeyError" in line for line in lines)

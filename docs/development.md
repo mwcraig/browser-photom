@@ -71,8 +71,6 @@ missing, so the tests run offline once the clone is there.
   `build-dash`): writes the gitignored `content/build_info.py` with the
   bandaid and browser-photom SHAs that the dashboard stamps into every `.star` and
   zip name (`-dirty` appended for a checkout with tracked changes).
-- `docs/filesystem-access-notes.md` — record of the abandoned
-  jupyterlab-filesystem-access approach to local file access.
 - `docs/dashboard.md` — the photometry dashboard's architecture, wire protocol, and
   known limits.
 - `docs/using-the-dashboard.md`: short user guide for the dashboard (the Pages URL,
@@ -103,9 +101,6 @@ missing, so the tests run offline once the clone is there.
   "Don't show this again" storage).
 - `pixi.toml` — host-side tooling (the test runners, jupyterlite-xeus for the kernel
   build); also the `dash` feature environment (`voici`, pinned `anywidget`) used by `pixi run build-dash`.
-- `PLAN.md` — the original three-step plan (trim the WASM env, local file access,
-  astroquery) this repo started from; historical, kept as written, superseded in part
-  per its own header note.
 - `PROGRESS.md` — dated log of what's been built and browser-verified, in the order it
   happened; the primary record of what's done vs. still open.
 

@@ -7,7 +7,7 @@
 > historical record.
 >
 > **Note (2026-12-17):** `watch_photometry.ipynb`, the notebook measured here, has
-> been removed from the repository; the last commit that has it is 36972bc. The ~7×
+> been removed from the repository; the last commit that has it is e10a4e8. The ~7×
 > hidden-tab figure in §1 is still the source of the dashboard's `SLOWDOWN_FACTOR`.
 
 Self-contained handoff doc: everything measured so far about `watch_photometry.ipynb`

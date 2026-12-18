@@ -2,15 +2,14 @@
 
 What `content/photom_dashboard.py`, `content/dashboard_view.py`, `content/dropzone.py`
 and `content/dropzone.js` build, and why they're shaped the way they are. Companion
-docs: `docs/speedup-plan-2026-08.md` (the performance work this design is a response
-to) and `docs/filesystem-access-notes.md` (a related, abandoned approach to the same
-problem — mounting a real disk folder instead of uploading).
+doc: `docs/speedup-plan-2026-08.md` (the performance work this design is a response
+to).
 
 ## 1. What this is, and why
 
 Before the dashboard, the pipeline ran from a JupyterLite notebook whose
 `while True` loop polled the file browser's upload folder once a second (removed; last
-in 36972bc).
+in e10a4e8).
 
 The dashboard (`content/photometry_dashboard.ipynb`, rendered through Voici) is a
 non-Jupyter front end for the pipeline: instructions, a metadata form,
@@ -233,8 +232,7 @@ incremental_star_flags=True)` starts a builder that holds about 16.5 MB
 (not 20 raw frames), bandaid's `process_frame` counts each frame that
 reaches the flagger and builds the list inside the 20th, and `reflag_stars`
 and `finish_star_flags` apply the list to the frames photometered before it
-existed. `make_bandaid_processor(..., incremental_star_flags=True)`, which
-the dashboard passes (`dashboard_view.INCREMENTAL_STAR_FLAGS`), does the
+existed. `make_bandaid_processor` always asks for this and does the
 caller's part:
 
 - It keeps each measured frame's `FrameResult` and `.star` path while the
@@ -865,67 +863,12 @@ tests.
 
 ## 8. The spike: `content/spike_comm.ipynb` (removed)
 
-Last present in 36972bc; kept as the measurement behind `CHUNK_BYTES`.
-
-It was a standalone measurement notebook, unrelated to the dashboard's own widgets except
-in spirit — it defined its own minimal anywidget (`CommSpike`) and its own tiny
-wire protocol (`down`/`down_arrived`/`down_done` for kernel→JS, `up_request`/`up`
-for JS→kernel). It answered one question the dashboard's chunking design leans on:
-how fast is a binary comm buffer in this kernel (xeus-python,
-wasm, under Voici), and does a 4 MiB buffer even survive the round trip intact —
-and it must be run in a browser; a native kernel's numbers are meaningless here,
-since the whole point is the wasm serialization path. `ok` on each receiver now
-folds in a `crc32` check of the payload, not just a comparison of the byte count
-received against the byte count sent — content correctness in both directions, not
-merely arrival (JS `crc32`/`content_ok` and the Python `_on_msg` handler in
-`content/spike_comm.ipynb`). The down-direction clock stops at `down_arrived`,
-sent *before* the JS receiver runs its O(size) crc32 pass, so the content check
-never sits inside the measured window; the verdict follows separately in
-`down_done`. The first transfer is started by a `ready` handshake the JS side
-sends from `render()` after registering its `msg:custom` handler — a custom
-message sent before that registration is dropped silently on the front end, and
-starting the queue directly from the driver cell raced the first `down` against
-view render (a cold-cache load loses that race, wedging the whole
-one-in-flight queue at "(no reply yet)"; that is what sank the 2026-08-22
-attempt).
-
-It round-tripped five sizes (64 KiB, 256 KiB, 1 MiB, 4 MiB, and 4,150,000 bytes — a
-real Seestar frame's on-disk size) in both directions, and its final code cell
-computes a verdict from the ratio of per-byte cost at 1 MiB vs 4 MiB: below 1.2×,
-1 MiB chunking is already close to free and `CHUNK_BYTES` should stay; above that,
-raising `CHUNK_BYTES` is worth the extra peak memory (spike_comm.ipynb, driver and
-verdict cells).
-
-**Run in the browser on 2026-08-11 — half settled.** Every size round-tripped
-with `ok=True` in both directions, including a single 4 MiB buffer and the real
-4,150,000-byte frame size. **Binary comm on xeus-wasm under Voici works and does
-not truncate**, so the base64 fallback below is not needed and nothing rules out a
-larger `CHUNK_BYTES`. That run predates the `crc32` check described above, though:
-its `ok=True` verified received length matched sent length, not payload content —
-a length-only guarantee, honest as far as it goes but not the stronger claim a
-rerun against the current notebook could make.
-
-The throughput half did **not** survive scrutiny, and the notebook's own printed
-verdict ("4 MiB is meaningfully cheaper per byte — raising `CHUNK_BYTES` would pay
-off") should be disregarded. **A stale `dist/` was served.** The driver cell in
-`content/` keeps exactly one transfer in flight at a time (`_pump`/`_QUEUE`, whose
-comment explains that firing all ten at once makes every round trip after the
-first include the time spent draining the earlier payloads), but that pacing
-landed at 10:22 and the `dist/` build being served was from 10:19 — so
-`pixi run serve` handed the browser a pre-pacing copy that fires all ten requests
-in a single burst. The result is visible in the output: all ten round trips took
-0.038–0.053 s, a 1.4× spread across a 64× range of sizes. Those are ten timestamps
-taken as one queue drained in a ~50 ms window, not ten independent transfer
-measurements. The `MB/s` column is therefore `nbytes / 0.045 s`, and the reported
-"3.98× cheaper per byte at 4 MiB" is that constant divisor restated, not a
-property of the serialization path.
-
-**Clean run, 2026-08-22 — settled.** Rerun against a fresh build on a
-fresh browser origin (a new port, so no service-worker cache or IndexedDB
-drive copy could shadow the baked notebook), with the `ready` handshake and
-pre-CRC `down_arrived` timing in place. Every row `ok=True` — content-verified
-by crc32 in both directions this time, not length-only. Times climb with size
-as paced, independent measurements should:
+The measurement behind `CHUNK_BYTES`. A small standalone notebook (last
+present in e10a4e8) sent binary comm buffers of five sizes each way between
+the browser and the xeus-python kernel under Voici, timing each round trip
+and checking each payload's crc32. A run on 2026-08-11 showed binary comm
+buffers work under Voici without truncation, so no base64 fallback is
+needed. The clean run of 2026-08-22, every row verified:
 
 | size | down s / MB/s | up s / MB/s |
 |---|---|---|
@@ -935,23 +878,11 @@ as paced, independent measurements should:
 | 4 MiB | 0.018 / 234.3 | 0.023 / 180.8 |
 | 4,150,000 B | 0.019 / 220.7 | 0.021 / 193.9 |
 
-Per-byte cost at 1 MiB is 1.64× the cost at 4 MiB, which clears the verdict
-cell's mechanical 1.2× threshold — but the shape of the table says that ratio
-is fixed per-message overhead amortizing (~6–7 ms per round trip even at
-64 KiB), not a serialization cliff. In absolute terms chunking is noise: a
-real 4,150,000-byte frame uploaded as four 1 MiB chunks costs ~44 ms of comm
-against ~1.7–2.0 s of photometry per frame (§"Timing"), and a whole 67-frame
-night moves ~278 MB in a handful of seconds either way. Raising `CHUNK_BYTES`
-to 4 MiB would buy back ~20 ms/frame (~1%) at the price of ~3 MiB more peak
-kernel memory per in-flight chunk in a wasm heap that also holds MEMFS.
-**Recommendation: keep `CHUNK_BYTES = 1 << 20`** (`photom_dashboard.CHUNK_BYTES`);
-the measurement now exists to revisit if frame sizes grow.
-
-If binary comm had turned out to be broken outright (not just slow — truncated,
-wrong, or a wedged kernel), the documented fallback would have been base64 over
-the existing JSON `msg:custom` channel, at roughly 33% size overhead — that
-changes the transport underneath `ChunkAssembler` and the JS chunk loop, not the
-chunking protocol itself. The 2026-08-11 run rules this out.
+The cost is mostly a fixed ~6–7 ms per message, not a cost per byte. A real
+4,150,000-byte frame sent as four 1 MiB chunks costs ~44 ms of comm against
+~1.7–2.0 s of photometry per frame (§9), and 4 MiB chunks would save only
+~20 ms a frame for ~3 MiB more peak kernel memory. **Keep
+`CHUNK_BYTES = 1 << 20`** (settled 2026-08-22).
 
 ## 9. Known limits and open questions
 

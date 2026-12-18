@@ -202,7 +202,7 @@ def _schema_refuses(fields):
     try:
         StarList.model_validate(fields)
     except ValidationError as exc:
-        return {e["loc"][0] for e in exc.errors() if e["loc"]} & set(fields)
+        return {e["loc"][0] for e in exc.errors()} & fields.keys()
     return set()
 
 
@@ -237,16 +237,8 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     elev_kind, elev = _as_number(site_elev)
     lat_kind, lat = _as_number(site_lat)
     lon_kind, lon = _as_number(site_lon)
-    candidates = {
-        key: value
-        for key, value in (
-            ("observer", code),
-            ("site_elev", elev),
-            ("site_lat", lat),
-            ("site_lon", lon),
-        )
-        if value is not None
-    }
+    typed = {"observer": code, "site_elev": elev, "site_lat": lat, "site_lon": lon}
+    candidates = {key: value for key, value in typed.items() if value is not None}
     refused = _schema_refuses(candidates) if candidates else set()
 
     if not text:

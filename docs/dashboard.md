@@ -1057,9 +1057,7 @@ and the JS tests (`pixi run test-js`) all run natively — no browser, no astrop
 and no bandaid needed anywhere, because photometry is injected as a
 `process_frame(path, name)` callable rather than imported at module scope (the
 module docstring; `FrameProcessor`). The form check does call the starlist
-schema package, so the host environment has pydantic and numpy, `pytest.ini`
-puts the package's source in `aavso-public-utils-src/` on `sys.path` too,
-and `pixi run test` runs `fetch-starlist-schema` first.
+schema package; `docs/development.md` says how the host tests get it.
 
 | file | covers |
 |---|---|

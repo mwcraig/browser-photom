@@ -50,7 +50,7 @@ def test_observer_codes_of_two_to_seven_letters_are_accepted(code):
 def test_an_observer_code_the_starlist_schema_refuses_is_refused_here(code):
     # bandaid leaves this rule to the schema, which applies it when a frame's
     # file is written: unchecked here, every frame would be photometered and
-    # then skipped. The form asks the schema itself.
+    # then skipped.
     meta, errors = validate_metadata(observer=code, site_elev=1675)
     assert "observer" not in meta
     assert errors == [
@@ -62,8 +62,7 @@ def test_an_observer_code_the_starlist_schema_refuses_is_refused_here(code):
 @pytest.mark.parametrize("elev", [-500, "-500", 0, 9000, "9000.0"])
 def test_elevations_inside_the_starlist_schemas_range_are_accepted(elev):
     # The schema's range includes both ends (-500 <= elev <= 9000), so each
-    # end is tried, as a number and as text. An accepted value comes back
-    # as a float.
+    # end is tried, as a number and as text.
     meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
     assert errors == []
     assert meta["site_elev"] == float(elev)
@@ -72,8 +71,7 @@ def test_elevations_inside_the_starlist_schemas_range_are_accepted(elev):
 @pytest.mark.parametrize("elev", [-500.5, "-501", 9000.1, "16750", 1e6])
 def test_an_elevation_outside_the_starlist_schemas_range_is_refused(elev):
     # Just past each end of the range, and far past it: an extra digit
-    # (16750 for 1675) is the likely slip. The value is left out of the
-    # result and the message names the range.
+    # (16750 for 1675) is the likely slip.
     meta, errors = validate_metadata(observer="LGEB", site_elev=elev)
     assert "site_elev" not in meta
     assert errors == ["Site elevation must be between -500 and 9000 metres."]

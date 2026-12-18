@@ -209,8 +209,7 @@ repository is archived). What that changes for the dashboard:
   own. The code must be typed in ASCII, because `str.upper()` turns a few
   other letters into A to Z ("ß" into "SS"). A blank form never calls
   the schema, so pydantic and the schema package load with the first value
-  typed (0.55 s in the browser), not at page start. The watch notebook
-  runs its `USER_META` through the same check.
+  typed (0.55 s in the browser), not at page start.
 - A filter whose gain is not finite loses its own list, and the frame keeps
   the others; the frame is skipped only when no list is left.
 - `prepare_batch` stops on a metadata key that is neither a schema field

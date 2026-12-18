@@ -2678,7 +2678,7 @@ second cost a minute.
 
 Removed every notebook except `content/photometry_dashboard.ipynb`, with
 the code and docs that existed only for them. The last commit that has
-them is 36972bc.
+them is e10a4e8, the merge of PR #47.
 
 Removed:
 
@@ -2749,3 +2749,13 @@ no static replacement map, so small differences against the 155-frame
 reference are expected). The code changes after this run only removed the
 two unused options `cnn` and `retry_hint`, and trimmed comments and docs;
 the run was not repeated.
+
+Rebased on 2026-12-18 onto main after the 702c844 pin bump (PR #47) and
+the worker test change (PR #49). PR #47's edits to
+`content/watch_photometry.ipynb` and `docs/notebooks.md` went with the
+files, and its one sentence in `docs/dashboard.md` about the watch
+notebook's metadata check was removed. Tests after the rebase:
+`pixi run test` 652 passed (653 on main, minus the one removed test),
+`pixi run test-js` 110 passed, worker tests 81 passed with the worker's
+packages reinstalled (`npm ci`). The browser build and the 5-frame run
+above were made at 3ff5ac9 and have not been repeated at 702c844.

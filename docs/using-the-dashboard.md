@@ -5,9 +5,11 @@ bandaid pipeline, for someone who doesn't want to touch a notebook: fill in
 a small metadata form, drag a folder of FITS frames onto a drop zone, watch a progress bar, then click one button to
 download a zip of the `.star` starlists. Every `.star` file name and the zip
 name carry the bandaid and browser-photom commit SHAs that produced them
-(`<stem>.bandaid-<sha>.browser-photom-<sha>.star`), since the starlist schema
-cannot record software versions yet; `pixi run build-info` (run by
-`pixi run build-dash`) writes those SHAs to a gitignored `content/build_info.py`.
+(`<stem>.bandaid-<sha>.browser-photom-<sha>.star`), and each file's
+`photometry_software` list names both, e.g.
+`["bandaid 0.1.dev1046+g702c844fb", "browser-photom 0.1.0+g848936b"]`;
+`pixi run build-info` (run by `pixi run build-dash`) writes the SHAs and this
+repo's version to a gitignored `content/build_info.py`.
 
 For the build, the `dash` pixi environment, the provenance stamp and the
 GitHub Pages workflow in detail, see

@@ -11,8 +11,8 @@ The kernel only receives comm messages while it is idle, so there is no loop
 here: everything happens inside `PhotometryDashboard.handle_message`.
 
 Everything above `make_bandaid_processor` is import-free beyond the standard
-library, except that `validate_metadata` imports the starlist schema package
-(pydantic and numpy) when it is called. So `pixi run test` needs neither
+library, except that `validate_metadata` and `add_software_entry` import the
+starlist schema package (pydantic and numpy) when they are called. So `pixi run test` needs neither
 astropy nor bandaid — the photometry is injected as a
 `process_frame(path, name)` callable.
 """
@@ -38,6 +38,8 @@ __all__ = [
     "ProtocolError",
     "RunState",
     "SLOWDOWN_FACTOR",
+    "add_software_entry",
+    "browser_photom_software",
     "build_results_zip",
     "feedback_url",
     "format_duration",
@@ -82,16 +84,26 @@ class ProtocolError(Exception):
 # Provenance
 # --------------------------------------------------------------------------
 #
-# Starlist schema 1.0.0 has a `photometry_software` field, but bandaid fills
-# it with its own version only (`["bandaid <version>"]`) and overwrites
-# anything a caller passes, so it cannot name this repo's commit. The two
-# SHAs that determine a starlist's numbers -- the pinned bandaid commit and
-# this repo's commit -- therefore still ride in the file names: every
-# `.star` is `<stem>.<tag>.star` and the download is
-# `<run>-starlists.<tag>.zip`, with `<tag>` = `bandaid-<sha>.browser-photom-
-# <sha>`. The SHAs come from `build_info.py`, which `pixi run build-info`
+# Two places name the software that made a starlist.
+#
+# Inside each `.star`: starlist schema 1.0.0's `photometry_software` list,
+# one `<name> <version>` entry per package. bandaid writes its own entry
+# (`"bandaid <version>"`) and overwrites anything a caller passes, so the
+# dashboard adds `"browser-photom <version>"` after bandaid has written the
+# file (`add_software_entry`, called from `make_bandaid_processor`), e.g.
+# `["bandaid 0.1.dev1046+g702c844fb", "browser-photom 0.1.0+g848936b"]`.
+# The version is this repo's `pixi.toml` version plus the build's commit,
+# in the form bandaid's own hatch-vcs version uses
+# (`browser_photom_software`).
+#
+# In the file names: every `.star` is `<stem>.<tag>.star` and the download
+# is `<run>-starlists.<tag>.zip`, with `<tag>` = `bandaid-<sha>.browser-
+# photom-<sha>`, so the two SHAs that determine a starlist's numbers show
+# without opening a file and survive in a listing of the zip.
+#
+# Both come from `build_info.py`, which `pixi run build-info`
 # (scripts/write_build_info.py) generates on the host from the two git
-# checkouts; the kernel cannot discover them itself.
+# checkouts and `pixi.toml`; the kernel cannot discover them itself.
 
 UNKNOWN_SHA = "unknown"
 
@@ -113,6 +125,54 @@ def software_versions():
         "bandaid": str(getattr(build_info, "BANDAID_SHA", UNKNOWN_SHA)),
         "browser_photom": str(getattr(build_info, "BROWSER_PHOTOM_SHA", UNKNOWN_SHA)),
     }
+
+
+def browser_photom_software():
+    """This build's ``photometry_software`` entry: ``browser-photom <version>``.
+
+    The version is ``build_info.VERSION`` (the ``pixi.toml`` version) with
+    the build's commit as a PEP 440 local label, the form bandaid's own
+    hatch-vcs version takes (``0.1.dev1046+g702c844fb``):
+    ``browser-photom 0.1.0+g848936b``, or ``...+g848936b.dirty`` for a
+    checkout with tracked changes. Without ``build_info`` (the host tests,
+    or a build that skipped the `build-info` task) the entry is
+    ``browser-photom unknown``, as the file names then say ``unknown``.
+    """
+    try:
+        import build_info
+    except ImportError:
+        return "browser-photom unknown"
+    version = str(getattr(build_info, "VERSION", "") or UNKNOWN_SHA)
+    sha = software_versions()["browser_photom"]
+    if version != UNKNOWN_SHA and sha != UNKNOWN_SHA:
+        version = f"{version}+g{sha.replace('-', '.')}"
+    return f"browser-photom {version}"
+
+
+def add_software_entry(star_path, entry):
+    """Append ``entry`` to ``photometry_software`` in a written ``.star``.
+
+    bandaid fills that list with its own entry only, so this runs after
+    bandaid has written the file. The file is read as JSON, the entry added
+    to every list in the set (once: a rewrite of the same file does not
+    repeat it), the result validated by the starlist schema's
+    ``StarListSet``, and written back with ``model_dump_json(indent=2)``,
+    bandaid's own serialisation, so nothing else in the file changes (all
+    155 LS Psc files from bandaid 702c844 come back byte for byte). Raises
+    whatever the schema raises if the entry does not fit (an item over 63
+    characters, or more than 100 entries): a bug here, not a frame problem.
+    """
+    import json
+
+    from aavso_starlist_schema import StarListSet
+
+    path = Path(star_path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for star_list in data["star_lists"]:
+        software = star_list["photometry_software"]
+        if entry not in software:
+            software.append(entry)
+    path.write_text(StarListSet.model_validate(data).model_dump_json(indent=2))
 
 
 def feedback_url():
@@ -1327,7 +1387,10 @@ def make_bandaid_processor(
     hook that raises -- propagates.
     The `.star` is named `starlist_name(<stem of name>, tag)`, where the tag
     is this build's `provenance_tag` (bandaid and browser-photom SHAs) unless
-    ``provenance`` overrides it.
+    ``provenance`` overrides it. After bandaid writes it, its
+    `photometry_software` lists get this build's `browser_photom_software`
+    entry beside bandaid's (`add_software_entry`); a schema refusal there
+    propagates like any other failed write that is not a `FrameError`.
 
     `user_meta` is read on every frame (by every prep attempt as well as by
     the per-frame step), so the view can keep it live while the form is
@@ -1432,6 +1495,17 @@ def make_bandaid_processor(
     # described once, in docs/dashboard.md.
     config = PhotometryConfig()
     tag = provenance_tag() if provenance is None else str(provenance)
+    software = browser_photom_software()
+
+    def write_starlist(by_filter, star_path):
+        """bandaid's writer, then this repo's `photometry_software` entry.
+
+        `bandaid.write_starlist_set` is looked up at call time, not bound
+        at build time, so a caller (the tests do) can replace it after this
+        runs. Its `FrameError` propagates before anything is added.
+        """
+        bandaid.write_starlist_set(by_filter, star_path)
+        add_software_entry(star_path, software)
     # Batch prep is built from the first dropped frame that `prepare_batch`
     # accepts. Frames arrive one at a time, so each attempt hands it a
     # one-frame batch and a `BatchPrepError` leaves `prep` None for the next
@@ -1471,7 +1545,7 @@ def make_bandaid_processor(
                 return False
             before = result.qa.get("n_core_replaced")
             try:
-                bandaid.write_starlist_set(result.by_filter, star_path)
+                write_starlist(result.by_filter, star_path)
             except FrameError as exc:
                 # Every star is now flagged (`NoUsableStarsError`), or the
                 # rewritten list fails validation: the file written earlier
@@ -1640,9 +1714,7 @@ def make_bandaid_processor(
         dest = _Path(results_dir())
         star_path = dest / starlist_name(_Path(name).stem, tag)
         try:
-            # Looked up on `bandaid` at call time, not bound at build time,
-            # so a caller (the tests do) can replace it after this runs.
-            bandaid.write_starlist_set(by_filter, star_path)
+            write_starlist(by_filter, star_path)
         except FrameError as exc:
             # A frame-quality error at write time (`StarListValidationError`)
             # is this frame's problem, skipped like any other. Its QA row is

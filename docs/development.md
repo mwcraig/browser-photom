@@ -85,7 +85,8 @@ missing, so the tests run offline once the clone is there.
   installed package; the starlist schema clone's `src` is on it too.
 - `tests/` — host-side tests (`pixi run test`), covering
   `content/photom_dashboard.py`'s metadata validation, chunk assembly, run-state
-  bookkeeping, zip building, the provenance stamp in output names (and its
+  bookkeeping, zip building, the provenance stamp in output names and the
+  browser-photom entry in each starlist's `photometry_software` (and their
   generator script), and the full message-handler flow including the
   `hidden_episode` message (all against a fake widget and an injected
   `process_frame` callable).

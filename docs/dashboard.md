@@ -191,7 +191,8 @@ starlist schema 1.0.0, and takes the schema package from the
 repository is archived). What that changes for the dashboard:
 
 - Every file states `schema_version` "1.0.0" and a `photometry_software`
-  list, `["bandaid <version>"]`, which bandaid fills itself. It may also
+  list. bandaid fills it with its own entry, `"bandaid <version>"`, and the
+  dashboard adds `"browser-photom <version>"` after it (§7). It may also
   carry `absolute_focus` (from the Seestar's `FOCUSPOS` card), `bias`, and
   a per-star `fwhm`, which bandaid writes as null; the frame's FWHM stays
   in each list's `fwhm`. The file names are unchanged.
@@ -812,31 +813,46 @@ pixi run build-dash     # voici build --contents content --output-dir dist-dash
 pixi run serve-dash     # http.server on :8010, serving dist-dash/
 ```
 
-**Software provenance in the output names.** Starlist schema 1.0.0 has a
-`photometry_software` field, but bandaid fills it with its own version only
-(`["bandaid <version>"]`) and overwrites anything a caller passes, so it
-cannot name the browser-photom commit. The two
-SHAs that determine a starlist's numbers therefore still ride in the file names: every
+**Software provenance in each starlist and in the output names.** Starlist
+schema 1.0.0 has a `photometry_software` field, a list with one
+`<name> <version>` entry per package. bandaid fills it with its own entry
+and overwrites anything a caller passes, so once bandaid has written a
+`.star` the dashboard adds its own entry beside bandaid's
+(`photom_dashboard.add_software_entry`, called from `make_bandaid_processor`
+for every first write and every rewrite after the star flags settle): the
+file is read as JSON, the entry appended to every list in the set, the
+result validated by the schema package's `StarListSet` and written back with
+bandaid's own serialisation, so nothing else in the file changes. A file
+from a build of this repo at `848936b` against the 702c844 pin says
+`["bandaid 0.1.dev1046+g702c844fb", "browser-photom 0.1.0+g848936b"]`. The
+browser-photom version (`browser_photom_software`) is the `version` in
+`pixi.toml` with the build's commit as a PEP 440 local label, the form
+bandaid's hatch-vcs version takes; a checkout with tracked changes gives
+`+g<sha>.dirty`, and without `build_info` the entry is
+`browser-photom unknown`.
+The two
+SHAs that determine a starlist's numbers also ride in the file names: every
 `.star` is `<frame stem>.<tag>.star` and the download is
 `<run>-starlists.<tag>.zip`, where `<tag>` is
 `bandaid-<sha>.browser-photom-<sha>` (`photom_dashboard.provenance_tag`,
 `starlist_name`, `zip_name`), e.g.
 `Light_EY_UMa_10.0s_IRCUT_20250305-040530.bandaid-33bebf5.browser-photom-e2a4c9c.star`.
 Stamping the `.star` files, not just the zip, is what makes the stamp
-survive unzipping. The kernel cannot discover either SHA itself (bandaid
+survive unzipping, and the names show the SHAs without opening a file.
+The kernel cannot discover either SHA, or this repo's version, itself (bandaid
 has no tags, so its hatch-vcs version string is not a reliable carrier, and
 browser-photom is not a package), so the `build-info` pixi task
 (`scripts/write_build_info.py`) runs on the host — after `fetch-bandaid`,
 before `build-dash` — and writes `content/build_info.py`
-(gitignored) from the two git checkouts; the module is copied into the
+(gitignored) from the two git checkouts and `pixi.toml`; the module is copied into the
 kernel with the rest of `content/`. A checkout with tracked changes gets a
 `-dirty` suffix on its SHA, so a starlist from a locally patched tree
 cannot pass for the committed one; untracked files (the fetched clones)
 do not count. Without the module — the host test environment, or a build
-that skipped the task — the names say `unknown` rather than the kernel
-failing in its one output path. If bandaid comes to let a caller add an
-entry to `photometry_software`, the browser-photom SHA is what should move
-into it.
+that skipped the task — the names and the entry say `unknown` rather than
+the kernel failing in its one output path. If bandaid comes to let a caller
+add an entry to `photometry_software`, `add_software_entry` is what should
+give way to it.
 
 Entry point: `http://localhost:8010/voici/render/photometry_dashboard.html`.
 Voici's generated index page lists every notebook under `content/`, since
@@ -957,11 +973,11 @@ schema package; `docs/development.md` says how the host tests get it.
 |---|---|
 | `tests/test_chunk_assembly.py` | `ChunkAssembler` (ordering, out-of-order/duplicate/mismatched-`nchunks` rejection, basename sanitization against `../` paths, binary exactness, multiple files in flight) and `FrameProcessor` (MEMFS copy removed on success, on a returned skip string, and on a raised exception) |
 | `tests/test_dashboard_flow.py` | `PhotometryDashboard`'s full message protocol end to end, via a `FakeWidget` stand-in for anywidget: manifest → chunk/ack sequencing → file_done → run_done, cancel mid-upload, zip_request/zip/zip_error, malformed and buffer-less chunk messages, a second manifest restarting a finished run, and `hidden_episode` (recorded mid-run, after `run_done` and after a cancel; the 2 s threshold; reset by a new manifest but not a refused one; dismiss; the banner's "keep this tab visible" instruction only mid-run; malformed payloads ignored with no `error`; the `_HANDLERS` row's failure reply pinned to `hidden_episode_error`; a nonpositive `slowdown_factor` refused), and the reporting hooks (a raising hook costs nothing; a cancel with a reason hands `on_end` its reason and message, the first cancel's only; two-argument `on_end` hooks still called for `done` and bare cancels) |
-| `tests/test_bandaid_processor.py` | `make_bandaid_processor` against stub `bandaid`, `env_setup` and `ballet_sgemm` modules in `sys.modules`: bandaid warnings forwarded to the log as one `bandaid: ` line (bandaid's longest real per-server line whole, a multi-line message cut to its first line, an over-long one cut to 200 characters), `exc_info` records and INFO left out, non-catalog templates once per run until `reset()` or a rebuild, catalog warnings every time, one handler however often the processor is built, a raising `log` swallowed; the `Preparing the batch from <name>...` line before every `prepare_batch` call and only then, a non-Gaia `BatchPrepError` retried on the next frame, a fast Gaia failure (0.3 s, and exactly at the 10 s threshold) likewise, a slow one keeping its `batch prep failed: ` reason and starting a 60 s cooldown whose frames are skipped with the short reason without calling `prepare_batch` or emitting QA, the retry after it, doubling to the 600 s cap, a non-Gaia failure leaving the step alone, a new drop after success and `reset()` starting over |
+| `tests/test_bandaid_processor.py` | `make_bandaid_processor` against stub `bandaid`, `env_setup` and `ballet_sgemm` modules in `sys.modules`: bandaid warnings forwarded to the log as one `bandaid: ` line (bandaid's longest real per-server line whole, a multi-line message cut to its first line, an over-long one cut to 200 characters), `exc_info` records and INFO left out, non-catalog templates once per run until `reset()` or a rebuild, catalog warnings every time, one handler however often the processor is built, a raising `log` swallowed; the `Preparing the batch from <name>...` line before every `prepare_batch` call and only then, a non-Gaia `BatchPrepError` retried on the next frame, a fast Gaia failure (0.3 s, and exactly at the 10 s threshold) likewise, a slow one keeping its `batch prep failed: ` reason and starting a 60 s cooldown whose frames are skipped with the short reason without calling `prepare_batch` or emitting QA, the retry after it, doubling to the 600 s cap, a non-Gaia failure leaving the step alone, a new drop after success and `reset()` starting over; every `.star` written or rewritten naming both bandaid and browser-photom in `photometry_software` |
 | `tests/test_metadata.py` | `validate_metadata`'s required/optional field rules, numeric parsing, the lat/lon range checks, and the observer-code and elevation rules, which the form leaves to the starlist schema (codes not typed in ASCII refused first) |
 | `tests/test_run_state.py` | `RunState` counters — uploaded/processed/skipped/remaining bookkeeping, `finished`, and that `remaining` never goes negative |
 | `tests/test_zip.py` | `build_results_zip` — flattening to basenames, `.star`-only filtering, sorted and byte-deterministic output, and its error cases (empty/missing directory) |
-| `tests/test_provenance.py` | the software stamp (§7): `provenance_tag`/`starlist_name`/`zip_name`, the `unknown` fallback without `build_info`, the dashboard picking up a generated `build_info`, and `scripts/write_build_info.py` against throwaway git repos (both SHAs recorded, `-dirty` on tracked changes only, failure outside a checkout) |
+| `tests/test_provenance.py` | the software stamp (§7): `provenance_tag`/`starlist_name`/`zip_name`, the `unknown` fallback without `build_info`, the dashboard picking up a generated `build_info`; the `browser-photom <version>` entry (`browser_photom_software` with and without `build_info`, clean and dirty) and `add_software_entry` (bandaid's entry kept, ours appended to every list once, the file otherwise byte for byte as bandaid wrote it and still schema-valid, untouched when the schema refuses); and `scripts/write_build_info.py` against throwaway git repos (both SHAs and the `pixi.toml` version recorded, `-dirty` on tracked changes only, failure outside a checkout or without a version) |
 | `tests/test_tab_visibility.py` | the tab-visibility text builders (§4): `format_duration` (rounding before splitting into units, so 59.6 s reads "1 min"; bad input reads "0 s"), `running_notice`, `hidden_banner_text` (singular/plural, no frames, totals over several episodes), and a non-default factor flowing through all of them |
 | `tests/test_dashboard_view.py` | `DashboardView` built headlessly, with messages injected through the drop zone's own `_handle_custom_msg`: `slowdown_factor` is a synced trait, the running notice shows only while running, a `hidden_episode` shows the banner, Dismiss hides it, it survives into the done panel (without the "keep this tab visible" instruction) and is cleared by the next drop, its text is escaped, and `INSTRUCTIONS` quotes the factor; a run of Gaia-cooldown skips collapsed into one counted log line below the cause that carries the newest frame's time to the retry, restarted by any other line. Needs ipywidgets and anywidget (both in the default pixi env) |
 | `tests/test_feedback_report.py` | the tester-report rows, headers and chunks (§11), every built chunk validated against `feedback/report.schema.json` with `jsonschema`: non-finite floats nulled, unknown keys dropped and wrong types nulled, status coercion, hostile file names and reasons (URLs redacted, control characters, length), site rounding and longitude folding, obscode and comment rules (a link or over-long comment blanked, never the rows), a worst-case full chunk under 60 KB; `run.failure` (only on a final `failed` chunk, cleaned like a skip reason, capped at 300, absent rather than null, and the schema refusing what the builders never make); `QA_COLUMNS` against the schema and the pinned bandaid-src; `feedback_url()` and `write_build_info.py`'s `FEEDBACK_URL` |

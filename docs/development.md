@@ -28,7 +28,8 @@ schema package, so the default pixi environment has pydantic and numpy,
 `pytest.ini` puts the package's source
 (`aavso-public-utils-src/schemas/starlist/src`) on `pythonpath`, and
 `pixi run test` runs `fetch-starlist-schema` first to check out the
-pinned tag.
+pinned tag. That task contacts GitHub only when the clone or the tag is
+missing, so the tests run offline once the clone is there.
 
 ## Layout
 

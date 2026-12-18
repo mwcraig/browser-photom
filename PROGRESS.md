@@ -2607,7 +2607,9 @@ What changed here:
   not typed in ASCII is refused first, since `str.upper()` turns "ß" into
   "SS" and the schema would accept the result. The host test environment
   gained pydantic and numpy, `pytest.ini` imports the schema package from
-  the clone, and `pixi run test` fetches the clone first. The watch
+  the clone, and `pixi run test` checks the clone out at the pinned tag
+  first (it contacts GitHub only when the clone or the tag is missing, so
+  the tests run offline once the clone is there). The watch
   notebook runs its `USER_META` through the same check. The tester
   report's own note about an observer code it cannot take (1 to 10 letters
   or digits) now shows only for a code the form accepted, which the form's

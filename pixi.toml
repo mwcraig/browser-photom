@@ -109,8 +109,10 @@ fetch-eloy = "(test -d eloy-src || git clone https://github.com/mwcraig/eloy elo
 # pyproject pins. It lives in the `schemas/starlist` subdirectory of
 # AAVSO/public-utils, which is the path environment.yml installs. Full clone
 # with tags: the package's version comes from hatch-vcs, which looks for an
-# `aavso-starlist-schema-v*` tag. Move this tag together with the bandaid pin.
-fetch-starlist-schema = "(test -d aavso-public-utils-src || git clone https://github.com/AAVSO/public-utils aavso-public-utils-src) && git -C aavso-public-utils-src fetch --tags && git -C aavso-public-utils-src checkout aavso-starlist-schema-v1.0.0rc1"
+# `aavso-starlist-schema-v*` tag. Move this tag (`SCHEMA_TAG`) together with
+# the bandaid pin. It fetches only when the clone lacks the tag, because
+# `pixi run test` runs this too and should not need the network every time.
+fetch-starlist-schema = { cmd = "(test -d aavso-public-utils-src || git clone https://github.com/AAVSO/public-utils aavso-public-utils-src) && (git -C aavso-public-utils-src show-ref --verify --quiet refs/tags/$SCHEMA_TAG || git -C aavso-public-utils-src fetch --tags) && git -C aavso-public-utils-src checkout $SCHEMA_TAG", env = { SCHEMA_TAG = "aavso-starlist-schema-v1.0.0rc1" } }
 # Writes content/build_info.py (gitignored) with the bandaid and browser-photom
 # SHAs this build embeds in every starlist's file name and in the zip name --
 # the starlist schema's `photometry_software` field is filled by bandaid with
@@ -126,7 +128,7 @@ serve = "python -m http.server 8000 --directory dist"
 helper = "python scripts/local_helper.py"
 # The form check (`validate_metadata`) calls the starlist schema package,
 # which pytest imports from the clone's source (pytest.ini), so the clone
-# is fetched first, at the pinned tag.
+# is checked out at the pinned tag first.
 test = { cmd = "pytest", depends-on = ["fetch-starlist-schema"] }
 # The glob is quoted so node expands it: node >= 22 treats a bare directory
 # positional as a glob pattern and matches the directory itself, not the

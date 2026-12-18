@@ -175,9 +175,9 @@ CFA_FAILURE = (
 )
 
 
-def cooldown_line(wait, took=68, hint="drop the folder again to retry now"):
+def cooldown_line(wait, took=68):
     return (f"Gaia failed after {took} s; not retrying batch prep for {wait} s"
-            + (f" ({hint})" if hint else "") + ".")
+            " (drop the folder or files again to retry now).")
 
 
 @pytest.fixture
@@ -206,10 +206,9 @@ def build(fake, tmp_path):
         clock = Clock()
         fake.clock = clock
         qa = []
-        kw.setdefault("retry_hint", "drop the folder again to retry now")
         proc = make_bandaid_processor(
-            {} if user_meta is None else user_meta, tmp_path,
-            log=lines.append, cnn=object(), provenance="tag", clock=clock,
+            {} if user_meta is None else user_meta, lambda: tmp_path,
+            log=lines.append, provenance="tag", clock=clock,
             on_qa=lambda *a: qa.append(a), **kw,
         )
         return proc, lines, clock, qa
@@ -283,8 +282,8 @@ def test_the_handler_is_installed_once_and_follows_the_newest_log(build):
     assert len(our_handlers()) == 1
     logging.getLogger("bandaid").warning("hello")
     assert first == ["bandaid: once per run"] and second == ["bandaid: hello"]
-    # A rebuilt processor is a new run (the watch notebook's cell re-run, say)
-    # and its once-per-run warnings start over.
+    # A rebuilt processor is a new run and its once-per-run warnings start
+    # over.
     logging.getLogger("bandaid.photometry").warning("once per run")
     assert second[-1] == "bandaid: once per run"
 
@@ -293,7 +292,7 @@ def test_a_failing_log_callback_does_not_break_bandaid(fake, tmp_path):
     def broken(_message):
         raise RuntimeError("view is gone")
 
-    make_bandaid_processor({}, tmp_path, log=broken, cnn=object(), provenance="t")
+    make_bandaid_processor({}, lambda: tmp_path, log=broken, provenance="t")
     logging.getLogger("bandaid").warning("still fine")  # must not raise
 
 
@@ -342,6 +341,7 @@ def test_prep_is_announced_before_the_call_and_only_when_it_is_attempted(build, 
     assert len(lines) == 4
 
     proc, lines, clock, _qa = build()
+    fake.build_at = 99  # no star-flag line among the ones checked below
     fake.prep_outcomes = [gaia_failure()]
     proc("a.fit", "a.fit")
     assert lines[0] == PREP_LINE
@@ -509,17 +509,6 @@ def test_a_non_gaia_failure_after_a_gaia_retry_leaves_the_backoff_step_alone(bui
     assert lines[-1] == cooldown_line(2 * GAIA_RETRY_FIRST_S)
 
 
-def test_the_retry_hint_is_the_callers_and_optional(build, fake):
-    proc, lines, _clock, _qa = build(retry_hint="re-run this cell to retry now")
-    fake.prep_outcomes = [gaia_failure()]
-    proc("a.fit", "a.fit")
-    assert lines[-1] == cooldown_line(GAIA_RETRY_FIRST_S, hint="re-run this cell to retry now")
-    proc, lines, _clock, _qa = build(retry_hint=None)
-    fake.prep_outcomes = [gaia_failure()]
-    proc("a.fit", "a.fit")
-    assert lines[-1] == cooldown_line(GAIA_RETRY_FIRST_S, hint=None)
-
-
 def test_a_new_drop_after_a_successful_retry_starts_again_at_the_first_step(build, fake):
     # Success clearing the backoff is not observable on its own: once prep
     # exists it is never attempted again until reset(), which clears the
@@ -573,22 +562,10 @@ def test_a_frame_the_writer_rejects_keeps_its_measured_numbers(fake, build, tmp_
     assert list(tmp_path.glob("*.star")) == []
 
 
-def test_star_flags_off_by_default_keeps_and_rewrites_nothing(fake, build):
-    proc, lines, _, _ = build()
-    for name in "abcd":
-        assert proc(f"/tmp/{name}.fit", f"{name}.fit") is None
-    assert proc.pending() == frozenset()
-    proc.finish()
-    assert fake.prep_options == [{}]
-    assert len(fake.writes) == 4
-    assert not fake.finished
-    assert not any("Star flags" in line for line in lines)
-
-
 def test_star_flags_rewrite_the_kept_frames_once_the_list_is_built(fake, build):
     reflagged = []
     proc, lines, _, _ = build(
-        incremental_star_flags=True, on_reflag=lambda *a: reflagged.append(a),
+        on_reflag=lambda *a: reflagged.append(a),
     )
     for name in "abcd":
         assert proc(f"/tmp/{name}.fit", f"{name}.fit") is None
@@ -615,7 +592,7 @@ def test_star_flags_rewrite_the_kept_frames_once_the_list_is_built(fake, build):
 
 
 def test_star_flags_finish_settles_a_short_run(fake, build):
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
     for name in "ab":
         proc(f"/tmp/{name}.fit", f"{name}.fit")
     assert len(fake.writes) == 2
@@ -630,7 +607,7 @@ def test_star_flags_finish_settles_a_short_run(fake, build):
 
 
 def test_star_flags_finish_with_too_few_frames_leaves_files_as_written(fake, build):
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
     proc("/tmp/a.fit", "a.fit")
     proc.finish()
     assert fake.finished and len(fake.writes) == 1
@@ -640,7 +617,7 @@ def test_star_flags_finish_with_too_few_frames_leaves_files_as_written(fake, bui
 def test_star_flags_a_skipped_first_frame_does_not_end_the_keeping(fake, build):
     # Only measured frames are kept, so "nothing kept" must not be read as
     # "settled" after a frame that was skipped.
-    proc, _, _, _ = build(incremental_star_flags=True)
+    proc, _, _, _ = build()
     ok = fake.process_frame
     fake.process_frame = lambda path, prep, **kw: types.SimpleNamespace(
         ok=False, qa={"file": kw["label"]}, schema_version=1, by_filter={},
@@ -656,7 +633,7 @@ def test_star_flags_a_skipped_first_frame_does_not_end_the_keeping(fake, build):
 
 
 def test_star_flags_reset_drops_the_kept_frames(fake, build):
-    proc, _, _, _ = build(incremental_star_flags=True)
+    proc, _, _, _ = build()
     for name in "ab":
         proc(f"/tmp/{name}.fit", f"{name}.fit")
     proc.reset()
@@ -671,7 +648,7 @@ def test_star_flags_reset_drops_the_kept_frames(fake, build):
 def test_star_flags_a_rewrite_with_no_usable_star_removes_the_file(fake, build, tmp_path):
     reflagged = []
     proc, lines, _, _ = build(
-        incremental_star_flags=True, on_reflag=lambda *a: reflagged.append(a),
+        on_reflag=lambda *a: reflagged.append(a),
     )
     real_write = fake.write_starlist_set
 
@@ -695,13 +672,13 @@ def test_star_flags_a_rewrite_with_no_usable_star_removes_the_file(fake, build, 
 
 
 def test_star_flags_a_failing_reflag_never_fails_the_frame(fake, build):
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
 
     def boom(by_filter, prep):
         raise KeyError("TR")
 
     fake.reflag_stars = boom
     # reflag_stars is bound at build time, so rebuild with the broken one.
-    proc, lines, _, _ = build(incremental_star_flags=True)
+    proc, lines, _, _ = build()
     assert proc("/tmp/a.fit", "a.fit") is None
     assert any("left as first written (KeyError" in line for line in lines)

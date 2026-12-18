@@ -149,7 +149,7 @@ def test_a_full_run_reaches_done_and_reports_run_done(tmp_path):
 
 def test_every_frame_is_timed_so_the_run_can_report_s_per_frame(tmp_path):
     # Verification item (d): without this the dashboard can report progress
-    # but not whether it is any faster than the notebook path it replaces.
+    # but not whether it is any faster than the drive-polling path.
     dash, drop, _, _ = make_dashboard(tmp_path)
     send_manifest(drop, [{"name": "a.fit", "size": 4}, {"name": "b.fit", "size": 4}])
     send_file(drop, "a.fit", b"aaaa")

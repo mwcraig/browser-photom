@@ -1,14 +1,11 @@
 """Kernel-side logic for the drag-and-drop photometry dashboard.
 
-`watch_photometry.ipynb` polls the JupyterLite contents drive for files the
-file browser uploaded there. This module replaces that with a widget comm:
-the browser enumerates a dropped folder itself and streams each image into the
-kernel's own MEMFS at `/tmp`, so an image never touches the contents drive.
-That removes the two slowest things about the notebook path — the IndexedDB
-write on upload, and the "keep the dropped folder closed in the file browser"
-rule (an open listing re-polls the drive, 6.5 vs 3.4 s/frame; see
-`docs/speedup-plan-2026-08.md` §1 rule b). Only the `.star` starlists still go
-to the drive, in `results/`.
+The browser enumerates a dropped folder itself and streams each image over a
+widget comm into the kernel's own MEMFS at `/tmp`, so an image never touches
+the JupyterLite contents drive: no IndexedDB write on upload, and no
+file-browser listing re-polling the drive (6.5 vs 3.4 s/frame;
+`docs/speedup-plan-2026-08.md` §1 rule b). Only the `.star` starlists go to
+the drive, in `results/`.
 
 The kernel only receives comm messages while it is idle, so there is no loop
 here: everything happens inside `PhotometryDashboard.handle_message`.
@@ -58,17 +55,18 @@ __all__ = [
 # 1 MiB. Small enough that peak memory is one chunk plus the MEMFS file
 # (rather than the whole image twice), and small enough that the design does
 # not depend on how large a single binary comm buffer xeus-wasm can carry --
-# `spike_comm.ipynb` measures that and this number can be raised from data.
+# docs/dashboard.md §8 records a measurement of that, and this number can be
+# raised from data.
 CHUNK_BYTES = 1 << 20
 
 # How much slower a run goes while its tab is hidden: Chrome throttles a
 # background tab's main thread, and every widget-comm message passes through
-# it. Measured ~7x on the notebook path (`docs/speedup-plan-2026-08.md` §1
-# rule a); the dashboard's own slowdown has not been re-measured, which is
-# why this is the one place the number lives. `DropZone.slowdown_factor`
-# defaults to it and `PhotometryDashboard.attach()` pushes it to the front
-# end, so the JS warnings and the Python notice/banner always quote the same
-# figure.
+# it. Measured ~7x before the dashboard existed
+# (`docs/speedup-plan-2026-08.md` §1 rule a); the dashboard's own slowdown
+# has not been re-measured, which is why this is the one place the number
+# lives. `DropZone.slowdown_factor` defaults to it and
+# `PhotometryDashboard.attach()` pushes it to the front end, so the JS
+# warnings and the Python notice/banner always quote the same figure.
 SLOWDOWN_FACTOR = 7
 
 # A hidden episode shorter than this in which no frame finished is not worth
@@ -285,7 +283,7 @@ class RunState:
     """Counters behind the progress bar.
 
     The total is exact from the first message: the drop handler enumerates
-    every entry before reading a byte, so unlike the watch loop there is no
+    every entry before reading a byte, so unlike polling a folder there is no
     "has the folder stopped growing yet?" guesswork.
     """
 
@@ -1303,16 +1301,15 @@ def _route_bandaid_warnings(log):
 
 
 def make_bandaid_processor(
-    user_meta, results_dir="results", *, log=print, cnn=None, on_prep=None,
+    user_meta, results_dir, *, log,
     on_result=None, on_qa=None, provenance=None, clock=time.monotonic,
-    retry_hint=None, incremental_star_flags=False, on_reflag=None,
+    on_reflag=None,
 ):
     """Build the real `process_frame(path, name)` used in the browser.
 
     This is the one place the repo calls bandaid's pipeline (`prepare_batch`,
-    `process_frame`, `write_starlist_set`); the watch notebook goes through
-    it too, so a bandaid signature change (the pin in `pixi.toml`) has
-    exactly one call to update.
+    `process_frame`, `write_starlist_set`), so a bandaid signature change
+    (the pin in `pixi.toml`) has exactly one call to update.
 
     `process_frame(path, name)` returns None when the frame was measured and
     its `.star` file written, or a string saying why it was skipped: a batch
@@ -1334,20 +1331,13 @@ def make_bandaid_processor(
 
     `user_meta` is read on every frame (by every prep attempt as well as by
     the per-frame step), so the view can keep it live while the form is
-    still editable. `results_dir` may be a zero-arg callable returning
-    the directory to write into, re-read on every frame -- that is how the
+    still editable. `results_dir` is a zero-arg callable returning the
+    directory to write into, re-read on every frame -- that is how the
     dashboard points frames at the current run's directory (which the kernel
     creates per manifest) through a processor that is only built once per
-    session. `cnn` is an already-loaded Ballet centroider to reuse (the watch
-    notebook pre-downloads the weights in its own cell); by default the
-    weights are loaded here. `on_prep(prep)` is called once per batch, right
-    after `prepare_batch` succeeds and before the first frame's own work --
-    the boundary between batch-level and per-frame cost, which is where the
-    notebook's stage timer restarts its clock and where the target star is
-    fixed. `on_result(name, by_filter, prep)` is called
+    session. `log` takes one line of text. `on_result(by_filter)` is called
     after each measured frame's `.star` file is written, with the per-filter
-    tables and the batch prep, for callers that want the tables themselves
-    (the notebook's light curve). `on_qa(name, qa, schema_version)` is called
+    tables (the dashboard reads the resolved site position from them). `on_qa(name, qa, schema_version)` is called
     once for every
     frame that reached bandaid's per-frame step, measured or not, with the
     frame's final QA record: bandaid's own `FrameResult.qa` (a dict keyed by
@@ -1362,16 +1352,14 @@ def make_bandaid_processor(
     (``g_cut`` is ``inf`` on a sparse frame, ``fwhm`` and
     ``solve_offset_deg`` can be NaN): a sender that needs strict JSON maps
     them to None itself. None of the hooks should raise: an exception
-    from `on_prep` would count a frame as failed after prep is already
-    stored, and one from `on_result` or `on_qa` would do so after the frame
-    is already on disk. bandaid, astropy, numpy and scipy are imported here
+    from `on_result` or `on_qa` would count a frame as failed after the
+    frame is already on disk. bandaid, astropy, numpy and scipy are imported here
     rather than at module scope, so the host test environment never needs
     them.
 
     The environment knobs themselves (warnings filter, keyring
     backend, negative-import cache, pyodide_http, IERS settings) live in
-    `env_setup.py` -- the one home shared with `watch_photometry.ipynb`'s
-    cell 2.
+    `env_setup.py`.
 
     bandaid's WARNING-level log records are forwarded to `log` as one
     ``bandaid: ...`` line each (see `_BandaidLogHandler`). A batch prep that
@@ -1382,12 +1370,10 @@ def make_bandaid_processor(
     `GAIA_RETRY_MAX_S`, are skipped without calling bandaid. Any other prep
     failure is retried on the next frame and leaves the cooldown step as it
     is. `clock` is the monotonic clock the prep attempt and the cooldown are
-    measured on, injectable for tests. `retry_hint`, if given, is appended in
-    parentheses to the log line that announces a cooldown: how the caller's
-    user gets an immediate retry (the dashboard's is a new folder drop, which
-    calls `reset()`; the watch notebook's is re-running its cell).
+    measured on, injectable for tests. The log line that announces a cooldown
+    ends by saying how to retry at once: a new drop, which calls `reset()`.
 
-    `incremental_star_flags=True` asks bandaid to build an instrument's
+    Batch prep asks bandaid (`incremental_star_flags`) to build an instrument's
     per-batch star-flag list as the frames arrive (for the Seestar, the
     static list of pixels the camera always replaces, built at the 20th
     frame that reaches the flagger; bandaid PR #199). The frames written
@@ -1403,11 +1389,9 @@ def make_bandaid_processor(
     kept (a frame in it may yet be rewritten, so its QA record is not
     final), and `finish()`, to call when a run's frames have run out: it
     lets bandaid build the list from fewer frames (15 to 19) and rewrites
-    what is still kept; afterwards nothing is pending. A caller that turns
-    this on must not pass a frame to the processor a second time before
-    `reset()`: every bandaid call counts toward the 20 frames. Off, the
-    default, nothing is kept or rewritten, `pending()` is empty and
-    `finish()` does nothing.
+    what is still kept; afterwards nothing is pending. A caller must not
+    pass a frame to the processor a second time before `reset()`: every
+    bandaid call counts toward the 20 frames.
     """
     from pathlib import Path as _Path
 
@@ -1422,12 +1406,12 @@ def make_bandaid_processor(
         FrameMetadataError,
         GaiaQueryError,
         PhotometryConfig,
+        finish_star_flags,
         prepare_batch,
+        qa_record_ok,
         qa_record_skipped,
+        reflag_stars,
     )
-    if incremental_star_flags:
-        # Only when asked for: these arrive with bandaid PR #199.
-        from bandaid import finish_star_flags, qa_record_ok, reflag_stars
 
     # Here, at build time, rather than on the first `process_frame` call:
     # nothing of bandaid's runs before this returns, so no warning is missed,
@@ -1436,10 +1420,9 @@ def make_bandaid_processor(
     # session there; a rebuild re-targets the handler instead of adding one.
     log_handler = _route_bandaid_warnings(log)
 
-    if cnn is None:
-        from ballet_sgemm import load_cnn
+    from ballet_sgemm import load_cnn
 
-        cnn = load_cnn(log=log)
+    cnn = load_cnn(log=log)
 
     # The default config: bandaid's measured-versus-modelled position policy
     # (`CentroidConfig.model_faint_positions`, on by default since bandaid
@@ -1449,8 +1432,6 @@ def make_bandaid_processor(
     # described once, in docs/dashboard.md.
     config = PhotometryConfig()
     tag = provenance_tag() if provenance is None else str(provenance)
-    if not callable(results_dir):
-        os.makedirs(results_dir, exist_ok=True)
     # Batch prep is built from the first dropped frame that `prepare_batch`
     # accepts. Frames arrive one at a time, so each attempt hands it a
     # one-frame batch and a `BatchPrepError` leaves `prep` None for the next
@@ -1463,8 +1444,7 @@ def make_bandaid_processor(
     # when the last slow failure ended.
     # `held` is the frames written before the star-flag list was settled, as
     # (name, .star path, FrameResult); `settled` stops frames being kept once
-    # bandaid has answered for every kept frame. Both are only used with
-    # `incremental_star_flags`.
+    # bandaid has answered for every kept frame.
     batch = {"prep": None, "n": 0, "held": [], "settled": False}
 
     def clear_gaia():
@@ -1476,10 +1456,7 @@ def make_bandaid_processor(
         if on_qa is not None:
             on_qa(name, qa, schema_version)
 
-    # Passed only when on, so a bandaid without the keyword still works off.
-    prep_options = (
-        {"incremental_star_flags": True} if incremental_star_flags else {}
-    )
+    prep_options = {"incremental_star_flags": True}
 
     def rewrite_if_settled(name, star_path, result):
         """Rewrite one kept frame if bandaid's star-flag list is settled.
@@ -1545,8 +1522,7 @@ def make_bandaid_processor(
                 f"(flagged stars in them {was} -> {now}).")
 
     def process_frame(path, name):
-        # `path` is already the MEMFS copy -- unlike the watch loop there is
-        # nothing to copy off the contents drive first.
+        # `path` is already the MEMFS copy.
         started = time.monotonic()
         if batch["prep"] is None:
             if batch["gaia_until"] is not None:
@@ -1601,9 +1577,8 @@ def make_bandaid_processor(
                     wait = (GAIA_RETRY_FIRST_S if batch["gaia_wait"] is None
                             else min(2 * batch["gaia_wait"], GAIA_RETRY_MAX_S))
                     batch.update(gaia_wait=wait, gaia_until=now + wait, gaia_at=now)
-                    hint = f" ({retry_hint})" if retry_hint else ""
                     log(f"Gaia failed after {took:.0f} s; not retrying batch prep "
-                        f"for {wait} s{hint}.")
+                        f"for {wait} s (drop the folder or files again to retry now).")
                 # Unchanged for every cause: feedback reports and the view's
                 # "[skip]" line show the "batch prep failed: " prefix.
                 return f"batch prep failed: {exc}"
@@ -1615,8 +1590,7 @@ def make_bandaid_processor(
                 # neither the header nor `user_meta` fill (e.g. blank form
                 # lat/lon on a frame without SITELAT/SITELONG).
                 # Uncaught it would reach `FrameProcessor.run` on every frame
-                # as "FrameMetadataError: /tmp/<name>: ...", and the watch
-                # notebook would retry each file five times. Either way each
+                # as "FrameMetadataError: /tmp/<name>: ...". Either way each
                 # attempt pays the calibration (the check runs after
                 # detection, FWHM and the CNN); what this buys is the skip
                 # reason, not less work. Handled as a prep failure:
@@ -1642,8 +1616,6 @@ def make_bandaid_processor(
             # No clear_gaia() here: once prep exists it is never attempted
             # again until `reset()`, which clears the cooldown itself.
             log(f"Batch prep done: {len(batch['prep'].photometry_coords)} photometry stars.")
-            if on_prep is not None:
-                on_prep(batch["prep"])
         prep = batch["prep"]
         # bandaid's own per-frame step (consistency check, alignment,
         # photometry, the no-usable-stars check, and the QA record), the
@@ -1665,11 +1637,11 @@ def make_bandaid_processor(
                 return str(result.error)
             return f"{result.reason_type}: {result.error}"
         by_filter = result.by_filter
-        dest = _Path(results_dir() if callable(results_dir) else results_dir)
+        dest = _Path(results_dir())
         star_path = dest / starlist_name(_Path(name).stem, tag)
         try:
             # Looked up on `bandaid` at call time, not bound at build time,
-            # so the notebook's stage timer can wrap it after this runs.
+            # so a caller (the tests do) can replace it after this runs.
             bandaid.write_starlist_set(by_filter, star_path)
         except FrameError as exc:
             # A frame-quality error at write time (`StarListValidationError`)
@@ -1681,13 +1653,13 @@ def make_bandaid_processor(
             qa = {**qa, "status": qa_record_skipped(name, exc)["status"]}
             emit_qa(name, qa, result.schema_version)
             return str(exc)
-        # One line per frame, the same shape the watch notebook printed. The
+        # One line per frame. The
         # dashboard's counters alone cannot answer "is this actually faster
         # than 3.4 s/frame?", which is the whole reason for this design. The
         # time is the whole call (prep on the first frame, write included);
         # bandaid's own step is `result.elapsed_s`.
         batch["n"] += 1
-        if incremental_star_flags and not batch["settled"]:
+        if not batch["settled"]:
             # Keep this frame until bandaid's star-flag list is settled, and
             # ask about every kept frame now that one more has been counted.
             # Only a measured frame is kept (a skipped one has no tables to
@@ -1702,7 +1674,7 @@ def make_bandaid_processor(
             f"{len(l4)} stars  fwhm={l4.meta['fwhm']:.2f}px")
         emit_qa(name, qa, result.schema_version)
         if on_result is not None:
-            on_result(name, by_filter, prep)
+            on_result(by_filter)
         return None
 
     def reset():
@@ -1729,7 +1701,7 @@ def make_bandaid_processor(
         # stopped). With 15 to 19 frames counted bandaid builds the list
         # now; with fewer it logs a WARNING and the kept frames stay as
         # written. Must not raise: the run's files are already on disk.
-        if not incremental_star_flags or batch["prep"] is None or batch["settled"]:
+        if batch["prep"] is None or batch["settled"]:
             return
         try:
             finish_star_flags(batch["prep"])
@@ -1753,24 +1725,13 @@ def make_bandaid_processor(
 # --------------------------------------------------------------------------
 
 
-def run_dashboard(
-    process_frame=None,
-    *,
-    results_dir="results",
-    tmpdir="/tmp",
-    chunk_bytes=CHUNK_BYTES,
-):
+def run_dashboard():
     """Build and display the dashboard. This is all the notebook calls.
 
-    With `process_frame` left as None the real bandaid pipeline is built
-    lazily, on the first dropped frame -- so the page renders (and the form is
-    usable) without waiting on the 39 MB weights download.
+    The real bandaid pipeline is built lazily, on the first dropped frame --
+    so the page renders (and the form is usable) without waiting on the
+    39 MB weights download.
     """
     from dashboard_view import DashboardView
 
-    return DashboardView(
-        process_frame=process_frame,
-        results_dir=results_dir,
-        tmpdir=tmpdir,
-        chunk_bytes=chunk_bytes,
-    ).display()
+    return DashboardView().display()

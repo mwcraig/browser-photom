@@ -1,11 +1,7 @@
-"""The environment knobs shared by both photometry front ends.
-
-`watch_photometry.ipynb` cell 2 and `photom_dashboard.make_bandaid_processor`
-used to carry identical copies of these five fixes -- a warnings filter, a
-keyring backend, a negative-import-cache loop, the pyodide_http patch, and
-the IERS settings. This module is their one home now, so the two paths
-cannot drift out of sync again. Import and call `configure()` once, before
-the bandaid imports.
+"""The environment knobs the in-browser bandaid pipeline needs: a warnings
+filter, a keyring backend, a negative-import-cache loop, the pyodide_http
+patch, and the IERS settings. Call `configure()` once, before the bandaid
+imports.
 """
 
 from __future__ import annotations

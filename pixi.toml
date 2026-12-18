@@ -10,7 +10,6 @@ version = "0.1.0"
 # lets the fetch/pull/checkout fail loudly: the earlier `cmd 2>/dev/null ||
 # git clone` shape hid the real error (a dirty tree, an unfetched commit) and
 # then failed on "destination path already exists" instead.
-fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/astropy/astrowidgets astrowidgets-src) && git -C astrowidgets-src pull --ff-only"
 # Full clone (not shallow) so hatch-vcs sees tags. Pinned (detached HEAD) to the
 # bandaid commit the dashboard was validated against, so a redeploy cannot
 # silently pick up whatever bandaid main is at build time. 702c844 is the
@@ -34,74 +33,9 @@ fetch-astrowidgets = "(test -d astrowidgets-src || git clone https://github.com/
 # PR #205 bounds the GAVO Gaia query with a polygon and tries GAVO up to
 # three times. The names `make_bandaid_processor` uses are unchanged, and
 # `FrameResult.schema_version` (the QA record's version) is still 2.
-# The previous pin, 3ff5ac9, is the
-# merge of bandaid PR #199 (closes bandaid #184), 25 commits past 1cf212a,
-# with PR #198 before it. Together they let the Seestar's static list of
-# camera-replaced pixels be built from frames given one at a time:
-# `prepare_batch(..., incremental_star_flags=True)` starts a builder,
-# `process_frame` counts each frame that reaches the flagger and builds the
-# list at the 20th, and `reflag_stars` and `finish_star_flags` apply it to
-# the frames photometered before it existed. `make_bandaid_processor` turns
-# that on for the dashboard: it keeps the first frames' tables, writes
-# their starlists again once the list is built (at frame 20, or at the end
-# of a run of 15 to 19 frames), and the tester report holds those frames'
-# rows until then. In the browser that costs about 75 ms a frame for the
-# first 19 frames and about 24 MB of heap. On the 155 LS Psc frames the
-# browser dropped the same 25 L4 rows as a native run, where it dropped
-# 16 before. A native run was unchanged from 1cf212a. No requirement moved.
-# The previous pin, 1cf212a, is the
-# merge of bandaid PR #196, 38 commits past 9baaf7c. It brings PR #183: the
-# Seestar50 profile now names the `seestar_core_replaced` star flagger, on by
-# default (`PhotometryConfig.instrument_star_flags`), which drops a star from
-# every filter's list on a frame where the camera overwrote its core pixel
-# (about 20 % of the flux in that plane). `FrameResult.schema_version` is 2
-# and the QA record gains `n_core_replaced`, which the tester reports now
-# carry (`feedback_report.QA_COLUMNS`, `feedback/report.schema.json`). At
-# that pin the dashboard ran the exact per-frame test only, without the
-# static replacement map, which dropped 16 of 15182 L4 rows on the 155 LS
-# Psc frames; with the flag off the output is byte-identical to 9baaf7c.
-# PRs #185 to
-# #196 also move `gaia_mag_limit` and `max_plane_rms_pix` into the
-# instrument profile and add local-time header handling; the dashboard uses
-# the default config and a UTC instrument, so neither changes anything here.
-# The previous pin, 9baaf7c, is the
-# merge of bandaid PR #186 (after PR #157): bandaid now requires photutils
-# >= 3.1.1. photutils 3.1 brought the compiled sigma-clipped `ApertureStats`
-# bandaid #103 / PR #156 wanted (bandaid expected ~26 % less time per frame
-# against photutils main; browser-photom PR #31 measured ~23 % against the
-# 3.1.1 release natively, 101.5 s versus 78.1 s; output different only at
-# the last bit); 3.1.1 is the first photutils on
-# emscripten-forge, so it is the floor the browser build can meet. This is
-# the first pin since 98183ca whose photometry was expected to change.
-# emscripten-forge carries photutils 3.1.1 only on its renamed channel,
-# which is why environment.yml moved channels with this bump. PR #180 makes
-# `prepare_batch` check, before the Gaia query, that the prep frame's
-# metadata can fill every StarList output key; it takes
-# `user_specific_metadata` for that and raises `FrameMetadataError` (a
-# `FrameError`, not a `BatchPrepError`) naming the missing keys. The
-# Seestar50 profile no longer maps `site_elev` or `observer` (real Seestar
-# frames never have them), so `make_bandaid_processor` now hands the form's
-# metadata to prep as well as to every frame; without it every frame would
-# fail on those two keys. It also reports a prep `FrameMetadataError` as a
-# batch prep failure (retried on the next frame) instead of letting it
-# propagate. `photometry.py` changes only by that check and
-# `writers.py` has no diff. The per-frame API the dashboard uses is
-# unchanged since d6ba44a (PR #159): `process_frame(file, prep, *,
-# user_specific_metadata, label, fail_fast)` returns a `FrameResult`
-# (outcome, per-filter tables, error, QA record) and `qa_record_skipped`
-# rebuilds the record when the writer raises; `make_bandaid_processor` is
-# written against those, not `process_one_image`.
-# Previous pins: e29ed5c (PR #177, closes #176) let `prepare_batch` walk a
-# frame list to the first frame with an FWHM, passing over
-# `TooFewStarsError` and `PSFFitError`; in the browser the processor does
-# that walk itself, one dropped frame per attempt. 66b4e03 (PR #175, closes
-# #174) added `PSFFitError` for fits wider than `fwhm_cutout_half` (the
-# per-frame MemoryError rows of browser-photom #20). 98183ca brought the
-# Gaia DR3 query's fallbacks (VizieR CDS, IDIA, CfA, then GAVO TAP; PRs
-# #170-#172) and the per-channel Seestar50 egain (PR #173).
+# Earlier pins are described in docs/dashboard.md and PROGRESS.md.
 # Move the pin deliberately, together with the call in
-# `make_bandaid_processor` (the one place this repo calls bandaid; the watch
-# notebook goes through it too).
+# `make_bandaid_processor` (the one place this repo calls bandaid).
 fetch-bandaid = "(test -d bandaid-src || git clone https://github.com/mwcraig/bandaid bandaid-src) && git -C bandaid-src fetch && git -C bandaid-src checkout 702c844"
 # Pinned to the commit bandaid's pyproject pins (detached HEAD)
 fetch-eloy = "(test -d eloy-src || git clone https://github.com/mwcraig/eloy eloy-src) && git -C eloy-src fetch && git -C eloy-src checkout a056c91a945772e0520a89695f8fcd16fda36870"
@@ -117,15 +51,9 @@ fetch-starlist-schema = { cmd = "(test -d aavso-public-utils-src || git clone ht
 # SHAs this build embeds in every starlist's file name and in the zip name --
 # the starlist schema's `photometry_software` field is filled by bandaid with
 # its own version only, so it cannot name the browser-photom commit. After
-# fetch-bandaid
-# so the SHA is the pinned checkout's, and before either build so the module
-# is copied into the kernel with the rest of content/.
+# fetch-bandaid so the SHA is the pinned checkout's, and before build-dash so
+# the module is copied into the kernel with the rest of content/.
 build-info = { cmd = "python scripts/write_build_info.py", depends-on = ["fetch-bandaid"] }
-build = { cmd = "jupyter lite build --contents content --output-dir dist", depends-on = ["fetch-astrowidgets", "fetch-bandaid", "fetch-eloy", "fetch-starlist-schema", "build-info"] }
-serve = "python -m http.server 8000 --directory dist"
-# Image file server + CORS proxy on :8001 (see content/helper.py), e.g.
-#   pixi run helper ~/Downloads/ey_uma
-helper = "python scripts/local_helper.py"
 # The form check (`validate_metadata`) calls the starlist schema package,
 # which pytest imports from the clone's source (pytest.ini), so the clone
 # is checked out at the pinned tag first.
@@ -156,16 +84,15 @@ pydantic = ">=2.11"
 numpy = "*"
 nodejs = "*"
 
-# Voici lives in its own environment on purpose: voici 0.10 -> voici-core pins
-# jupyterlite-core >=0.7,<0.8, and the default environment resolves 0.8.x.
-# Putting voici in [dependencies] would silently downgrade the JupyterLab dev
-# site that `pixi run build` produces.
+# Voici lives in its own environment: voici 0.10 -> voici-core pins
+# jupyterlite-core >=0.7,<0.8, while the default environment resolves 0.8.x.
+# Kept split so neither environment's solve changes.
 [feature.dash.dependencies]
 voici = "*"
 anywidget = "==0.11.0"
 
 [feature.dash.tasks]
-build-dash = { cmd = "voici build --contents content --output-dir dist-dash", depends-on = ["fetch-astrowidgets", "fetch-bandaid", "fetch-eloy", "fetch-starlist-schema", "build-info"] }
+build-dash = { cmd = "voici build --contents content --output-dir dist-dash", depends-on = ["fetch-bandaid", "fetch-eloy", "fetch-starlist-schema", "build-info"] }
 serve-dash = "python -m http.server 8010 --directory dist-dash"
 
 [environments]

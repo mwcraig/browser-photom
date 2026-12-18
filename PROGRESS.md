@@ -2673,3 +2673,126 @@ Seen on the way, not part of this change: vizier.cds.unistra.fr answered
 404 to the Gaia query from both the native run and the browser on
 2026-12-17, so the first server in bandaid's list cost nothing but the
 second cost a minute.
+
+# Developer notebooks removed; the dashboard is the only front end (2026-12-17)
+
+Removed every notebook except `content/photometry_dashboard.ipynb`, with
+the code and docs that existed only for them. The last commit that has
+them is e10a4e8, the merge of PR #47.
+
+Removed:
+
+- Notebooks `demo`, `local_images`, `spike_comm`, `watch_photometry`,
+  `watch_uploads`; `content/helper.py`; `content/incoming/`;
+  `scripts/local_helper.py`; a stray tracked
+  `scripts/__pycache__/cors_proxy.cpython-310.pyc`; `docs/notebooks.md`.
+- pixi tasks `build`, `serve`, `helper`, `fetch-astrowidgets` (also taken
+  out of `build-dash`'s `depends-on`).
+- From `environment.yml`: the `./astrowidgets-src` clone and the packages
+  only astrowidgets needed (`ipyevents`, `bqplot`, `bqplot-gl`,
+  `bqplot-image-gl`, `astro-image-display-api`), and the `matplotlib` and
+  `pillow` lines, which were there only for the deleted notebooks and
+  astrowidgets. Nothing on the dashboard's path imports either (twirl
+  0.5.2, unpacked from the build, imports neither; a desktop bandaid run
+  on 3 LS Psc frames with both blocked gave identical starlists). Both
+  still reach the kernel as requirements of scikit-image: the new build
+  has `matplotlib-base` 3.11.2 and `pillow` 13.0.0, and only the thin
+  `matplotlib` wrapper package is gone.
+- The `on_prep`, `cnn` and `retry_hint` options of
+  `make_bandaid_processor`. Only the watch notebook used them differently
+  from the dashboard: `on_prep` for its stage timer and target star, `cnn`
+  for its pre-loaded weights, `retry_hint` for its own wording. The tests'
+  stand-in CNN already comes from their stub `ballet_sgemm`, and the
+  dashboard's hint ("drop the folder or files again to retry now") is now
+  written into the cooldown log line itself, unchanged word for word.
+- The rest of the options only the notebooks needed: the
+  `incremental_star_flags` switch of `make_bandaid_processor` (the
+  dashboard always builds the star-flag list as frames arrive, as it did
+  with the switch on, and `dashboard_view.INCREMENTAL_STAR_FLAGS` is gone),
+  the `log=print` defaults of `make_bandaid_processor` and `load_cnn`, the
+  plain-path form of `results_dir` (it is now always a callable), and every
+  parameter of `run_dashboard`. `on_result(name, by_filter, prep)` is now
+  `on_result(by_filter)`. One test of the switch left off is gone.
+- `PLAN.md` and `docs/filesystem-access-notes.md`; the last commit that
+  has them is 8635869.
+- The "Developer notebooks" link on `pages/index.html`.
+
+Kept on purpose:
+
+- pixi `[dependencies]` (`jupyterlite-core`, `jupyter_server`, `pip`) and
+  the `[feature.dash]` split, so neither environment's solve changes; only
+  the comment changed. `pixi.lock` is unchanged.
+- `.gitignore` entries `dist/` and `astrowidgets-src/`, for old checkouts.
+- `docs/speedup-plan-2026-08.md` as history, with a short note that the
+  files it names were removed. It is still the source of the dashboard's
+  7x hidden-tab figure.
+- `docs/dashboard.md` §8 (the comm-throughput measurement behind
+  `CHUNK_BYTES`), shortened to the 2026-08-22 table and its conclusion;
+  the section numbers are unchanged. §9's "comm throughput (still open)" now
+  agrees with §8 that the 2026-08-22 rerun settled it.
+
+Comments and docs that described the notebooks, the lab site or the helper
+as current were rewritten; where a design reason was given by contrast
+with the old drive-polling notebook, the reason stays.
+
+Tests: `pixi run test` 626 passed (627 before; the one test of a
+caller-supplied `retry_hint` is gone), `pixi run test-js` 110 passed,
+worker tests 81 passed.
+
+Browser build (bandaid 3ff5ac9, feedback URL unset, built on the scratch
+drive): `voici/render/` holds only `photometry_dashboard.html`, `files/`
+only the dashboard's modules, 179 MB against 365 MB for the 2026-12-01
+build. The kernel went from 110 to 101 packages; 10 left: astrowidgets,
+astro_image_display_api, bqplot, bqplot-gl, bqplot_image_gl, bqscales,
+ipyevents, traittypes, matplotlib (the wrapper) and pandas (pandas came in
+only for bqplot; nothing in `content/`, bandaid, eloy or twirl imports
+it), and lazy-importer arrived. Five LS Psc frames in headless Chrome:
+the form came up with no Python error and no ImportError for matplotlib
+or PIL in the console, 5/5 photometered, 0 skipped, median 0.7 s/frame.
+Against the native 3ff5ac9 reference the rows match
+one for one in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max
+|dx|, |dy| 1.2e-4 px, tot_count max 2.1e-3 relative (a 5-frame run has
+no static replacement map, so small differences against the 155-frame
+reference are expected). The code changes after this run only removed the
+two unused options `cnn` and `retry_hint`, and trimmed comments and docs;
+the run was not repeated.
+
+Rebased on 2026-12-18 onto main after the 702c844 pin bump (PR #47) and
+the worker test change (PR #49). PR #47's edits to
+`content/watch_photometry.ipynb` and `docs/notebooks.md` went with the
+files, and its one sentence in `docs/dashboard.md` about the watch
+notebook's metadata check was removed. Tests after the rebase:
+`pixi run test` 652 passed (653 on main, minus the one removed test),
+`pixi run test-js` 110 passed, worker tests 81 passed with the worker's
+packages reinstalled (`npm ci`).
+
+The browser build and the 5-frame run were then repeated on the rebased
+branch (6ff0bfe, bandaid 702c844, feedback URL unset, built on the scratch
+drive). The build is the same as above: only `photometry_dashboard.html`
+under `voici/render/`, 179 MB, 101 kernel packages, the same set with only
+bandaid and the schema package changed (pydantic 2.14.2, numpy 2.5.5,
+twirl 0.5.2, aavso_starlist_schema 1.0.0rc1). The same five LS Psc frames
+in headless Chrome: the form came up with no Python error, the drop zone
+turned on once the form was filled (so pydantic and the schema package
+import in the kernel), no ImportError in the console, 5/5 photometered,
+0 skipped, median 0.7 s/frame, every file stating `schema_version`
+"1.0.0". Against the native 702c844 reference the rows match one for one
+in all four filters (380 TR, 272 TB, 487 TG, 553 L4), max |dx| 6.1e-5 px,
+|dy| 1.2e-4 px, tot_count max 2.1e-3 relative (TB; the others within
+3.8e-4), fwhm within 2.8e-6 relative, ra/dec within 1.4e-9 deg (the
+browser's Gaia answer came from a different server than the
+reference's).
+
+A last review, looking only for more to remove, led to the further cuts
+listed above (the `incremental_star_flags` switch, the plain-path
+`results_dir`, the `log=print` defaults, `on_result`'s extra arguments,
+`run_dashboard`'s parameters, `PLAN.md`, `docs/filesystem-access-notes.md`,
+the earlier-pin paragraphs of the comment above `fetch-bandaid`, and most
+of `docs/dashboard.md` §8). Tests after them: `pixi run test` 651 passed
+(652 minus the one test of the switch left off), `pixi run test-js` 110
+passed, worker tests 81 passed. The five-frame browser run was repeated on
+a build of a08848e: same build size and package set, 5/5 photometered,
+0 skipped, the same log-panel lines, and the five `.star` files are
+byte-identical to those of the 6ff0bfe run above. `pixi run -e dash
+build-dash`, the task the Pages workflow runs, was also run end to end in
+a clean checkout of 8635869 with fresh clones, and built the same site.

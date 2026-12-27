@@ -264,7 +264,8 @@ def _schema_refuses(fields):
     return set()
 
 
-def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None):
+def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=None,
+                      require=()):
     """Turn the four form fields into bandaid's ``USER_META``.
 
     Returns ``(meta, errors)``; ``errors`` collects *every* problem, because a
@@ -275,6 +276,10 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
     override, so blank lat/lon are omitted here rather than defaulted -- the
     header wins. Real Seestar frames carry no ``SITEELEV`` and no observer
     code, so those two have nothing to fall back to and are required.
+
+    ``require`` names ``site_lat``/``site_lon`` when the chosen telescope's
+    headers do not record them (the Dwarf 3): then a blank one is an error,
+    since there is no header card to fall back to.
 
     Every value that is filled in must also pass the starlist schema, which
     bandaid applies when a frame's file is written: without the check here
@@ -323,9 +328,13 @@ def validate_metadata(observer=None, site_elev=None, site_lat=None, site_lon=Non
         ("site_lon", "Longitude", 180, lon_kind, lon),
     ):
         if kind == "blank":
-            continue  # fall back to the header card
+            if key in require:
+                errors.append(f"{label} is required; this telescope's frame headers "
+                              "do not carry it.")
+            continue  # otherwise fall back to the header card
         if kind == "bad":
-            errors.append(f"{label} must be a number (decimal degrees) or blank.")
+            needed = "" if key in require else " or blank"
+            errors.append(f"{label} must be a number (decimal degrees){needed}.")
         elif key in refused:
             errors.append(f"{label} must be between -{limit} and {limit} degrees.")
         else:
